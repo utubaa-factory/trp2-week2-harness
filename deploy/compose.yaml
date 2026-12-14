@@ -1,0 +1,30 @@
+# Run on the server from /srv/trp2-harness:
+#   docker compose -p trp2 -f app/deploy/compose.yaml up -d --build
+# Binds to localhost only; nginx (harness.utsolutionsplc.com) proxies to it.
+name: trp2
+services:
+  harness:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: trp2-harness:latest
+    env_file: /srv/trp2-harness/.env
+    environment:
+      PORT: "8130"
+      STATE_DIR: /app/state
+      CAPTURE_DIR: /app/captures
+      VERSIONS_DIR: /app/versions
+      RECORDS_DIR: /app/records
+    ports:
+      - "127.0.0.1:8130:8130"
+    volumes:
+      - /srv/trp2-harness/state:/app/state
+      - /srv/trp2-harness/captures:/app/captures
+      - /srv/trp2-harness/versions:/app/versions
+      - /srv/trp2-harness/records:/app/records
+    mem_limit: 4g
+    cpus: 3
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
