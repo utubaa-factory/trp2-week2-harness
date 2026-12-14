@@ -61,10 +61,10 @@ test('prefers structuredContent when present', async () => {
 
 test('a tool error mentioning 503 is retriable; other tool errors are not', async () => {
   const c = new McpWorldClient(url, 't');
-  const e1 = await c.call('flaky', {}).catch((e) => e);
+  const e1 = (await c.call('flaky', {}).catch((e) => e)) as WorldError;
   expect(e1).toBeInstanceOf(WorldError);
   expect(e1.retriable).toBe(true);
-  const e2 = await c.call('refuses', {}).catch((e) => e);
+  const e2 = (await c.call('refuses', {}).catch((e) => e)) as WorldError;
   expect(e2.retriable).toBe(false);
   await c.close();
 });
