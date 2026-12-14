@@ -1,0 +1,190 @@
+/* trp2-harness public pages. Railway signalling: enamel paper, navy ink, blue and green track. */
+:root {
+  --paper: #e9edf1;
+  --panel: #f6f8fa;
+  --ink: #17233a;
+  --muted: #536074;
+  --rule: #c3ccd7;
+  --blue: #2456c9;
+  --green: #1b7f52;
+  --amber: #a86a08;
+  --red: #b3261e;
+  --sign: "Bahnschrift", "DIN Alternate", "DIN 2014", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  --text: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --code: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  --wrap: 1120px;
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 18px/1.55 var(--text);
+  font-feature-settings: "tnum" 1;
+}
+
+a { color: var(--blue); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 2px; }
+
+.skip { position: absolute; left: -999px; top: 8px; background: var(--ink); color: var(--panel); padding: 8px 12px; }
+.skip:focus { left: 8px; }
+
+.wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 28px; }
+
+/* Header */
+.bar { border-bottom: 1px solid var(--rule); background: var(--panel); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 60px; }
+.mark { white-space: nowrap; display: flex; align-items: center; gap: 10px; font: 600 19px/1 var(--sign); color: var(--ink); text-decoration: none; letter-spacing: 0.01em; }
+.mark svg { flex: none; }
+.nav { display: flex; gap: 22px; font: 500 16px/1 var(--sign); }
+.nav a { color: var(--ink); text-decoration: none; padding: 6px 0; border-bottom: 2px solid transparent; }
+.nav a:hover { border-bottom-color: var(--rule); }
+.nav a[aria-current="page"] { border-bottom-color: var(--blue); }
+
+/* Signal lamp + status line */
+.signal { display: inline-flex; align-items: center; gap: 10px; font: 500 16px/1.3 var(--sign); color: var(--muted); }
+.lamp { width: 12px; height: 12px; border-radius: 50%; background: var(--rule); box-shadow: 0 0 0 3px var(--panel), 0 0 0 4px var(--rule); flex: none; }
+.signal[data-state="up"] .lamp { background: var(--green); }
+.signal[data-state="down"] .lamp { background: var(--red); }
+.signal strong { color: var(--ink); font-weight: 600; }
+
+/* Landing hero */
+.hero { padding: 72px 0 24px; }
+.hero h1 {
+  font: 600 clamp(44px, 7.2vw, 84px)/0.98 var(--sign);
+  letter-spacing: -0.015em;
+  margin: 0 0 28px;
+  max-width: 12ch;
+}
+.lede { font-size: 21px; line-height: 1.5; max-width: 58ch; margin: 0 0 28px; }
+
+/* Track diagram */
+.track { margin: 28px 0 8px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 18px 12px 8px; }
+.track .rail { overflow-x: auto; }
+.track svg { display: block; width: 100%; min-width: 720px; height: auto; }
+.track figcaption { font-size: 15px; color: var(--muted); padding: 6px 12px 10px; max-width: 80ch; }
+.t-line { fill: none; stroke-width: 6; stroke-linecap: round; }
+.t-main { stroke: var(--ink); }
+.t-blue { stroke: var(--blue); }
+.t-green { stroke: var(--green); }
+.t-sleepers { stroke: var(--rule); stroke-width: 2; }
+.t-station circle { fill: var(--panel); stroke: var(--ink); stroke-width: 3; }
+.t-station .fill { fill: var(--ink); stroke: none; }
+.t-label { font: 500 19px var(--sign); fill: var(--ink); }
+.t-sub { font: 400 15px var(--sign); fill: var(--muted); }
+.t-blade { stroke: var(--amber); stroke-width: 7; stroke-linecap: round; transform-box: view-box; transform-origin: 690px 110px; transform: rotate(79deg); }
+.t-train { fill: var(--amber); }
+.t-ver { font: 600 20px var(--sign); }
+.t-ver.blue { fill: var(--blue); }
+.t-ver.green { fill: var(--green); }
+
+/* Final state is the default; the animation plays from the initial state once. */
+@media (prefers-reduced-motion: no-preference) {
+  .t-station .fill { animation: lamp-on 0.35s ease-out both; }
+  .t-station:nth-of-type(1) .fill { animation-delay: 0.3s; }
+  .t-station:nth-of-type(2) .fill { animation-delay: 0.8s; }
+  .t-station:nth-of-type(3) .fill { animation-delay: 1.3s; }
+  .t-station:nth-of-type(4) .fill { animation-delay: 1.8s; }
+  .t-station:nth-of-type(5) .fill { animation-delay: 2.3s; }
+  .t-train { animation: run 2.5s cubic-bezier(0.45, 0, 0.3, 1) 0.2s both; }
+  .t-blade { animation: throw 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) 2.9s both; }
+  .t-green, .now-green { animation: go 0.6s ease-out 3.3s both; }
+  .t-blue { animation: drain 1.4s ease-in 3.3s both; }
+  .was-blue { animation: fade-out 0.4s ease-out 3.3s both; }
+  .now-blue { animation: blue-in 0.4s ease-out 3.6s both; }
+}
+@keyframes lamp-on { from { opacity: 0; } to { opacity: 1; } }
+@keyframes run { from { transform: translateX(-560px); } to { transform: translateX(0); } }
+@keyframes throw { from { transform: rotate(0deg); } to { transform: rotate(79deg); } }
+@keyframes go { from { opacity: 0.25; } to { opacity: 1; } }
+@keyframes drain { from { opacity: 1; stroke-dasharray: 0 0; } to { opacity: 0.45; stroke-dasharray: 10 10; } }
+@keyframes blue-in { from { opacity: 0; } to { opacity: 0.75; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+.t-blue { opacity: 0.45; stroke-dasharray: 10 10; }
+.was-blue { opacity: 0; }
+.now-blue { opacity: 0.75; }
+
+/* Sections */
+.section { padding: 64px 0 8px; }
+.section h2 { font: 600 34px/1.1 var(--sign); letter-spacing: -0.01em; margin: 0 0 8px; }
+.section > .wrap > p.intro { color: var(--muted); max-width: 62ch; margin: 0 0 28px; }
+
+.guarantees { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px; margin: 32px 0 0; padding: 0; list-style: none; }
+.guarantees li { border-top: 6px solid var(--ink); padding-top: 18px; }
+.guarantees li:nth-child(2) { border-top-color: var(--blue); }
+.guarantees li:nth-child(3) { border-top-color: var(--green); }
+.guarantees h3 { font: 600 22px/1.2 var(--sign); margin: 0 0 10px; }
+.guarantees p { margin: 0; color: var(--ink); }
+
+.steps { counter-reset: step; list-style: none; margin: 28px 0 0; padding: 0; max-width: 74ch; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 56px 1fr; gap: 0 18px; padding: 18px 0; border-top: 1px solid var(--rule); }
+.steps li::before { content: counter(step); font: 600 30px/1 var(--sign); color: var(--blue); }
+.steps h3 { font: 600 20px/1.25 var(--sign); margin: 0 0 4px; }
+.steps p { margin: 0; color: var(--muted); }
+
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 28px 0 0; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
+.facts div { padding: 16px 20px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin: -0 -1px -1px 0; }
+.facts dt { font: 500 14px/1.3 var(--sign); color: var(--muted); margin: 0 0 6px; }
+.facts dd { margin: 0; font: 600 20px/1.25 var(--sign); overflow-wrap: anywhere; }
+.facts dd code { font: 500 17px var(--code); }
+
+.foot { margin-top: 80px; border-top: 1px solid var(--rule); background: var(--panel); }
+.foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding-top: 24px; padding-bottom: 32px; font-size: 15px; color: var(--muted); }
+.foot code { font: 500 14px var(--code); color: var(--ink); }
+
+/* Docs */
+.docs { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; padding-top: 48px; }
+.toc { position: sticky; top: 24px; align-self: start; font: 500 16px/1.3 var(--sign); }
+.toc ol { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--rule); }
+.toc a { display: block; padding: 7px 0 7px 16px; margin-left: -2px; border-left: 2px solid transparent; color: var(--ink); text-decoration: none; }
+.toc a:hover { border-left-color: var(--blue); color: var(--blue); }
+.toc p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+
+.doc { max-width: 74ch; }
+.doc h1 { font: 600 clamp(38px, 5vw, 56px)/1.02 var(--sign); letter-spacing: -0.015em; margin: 0 0 18px; }
+.doc h2 { font: 600 30px/1.15 var(--sign); margin: 64px 0 14px; padding-top: 18px; border-top: 6px solid var(--ink); scroll-margin-top: 24px; }
+.doc h3 { font: 600 21px/1.25 var(--sign); margin: 32px 0 8px; scroll-margin-top: 24px; }
+.doc p, .doc li { max-width: 72ch; }
+.doc ul { padding-left: 22px; }
+.doc li { margin: 6px 0; }
+.doc code { font: 500 0.88em var(--code); background: var(--panel); border: 1px solid var(--rule); border-radius: 3px; padding: 1px 5px; }
+.doc pre { background: var(--panel); border: 1px solid var(--rule); border-left: 6px solid var(--blue); border-radius: 4px; padding: 16px 18px; overflow-x: auto; font: 500 15px/1.55 var(--code); margin: 16px 0; }
+.doc pre code { background: none; border: 0; padding: 0; font: inherit; }
+
+.table { overflow-x: auto; margin: 16px 0; }
+.doc table { border-collapse: collapse; width: 100%; font-size: 16px; background: var(--panel); border: 1px solid var(--rule); }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+.doc th { font: 600 15px/1.3 var(--sign); background: var(--paper); }
+.doc td code { white-space: nowrap; }
+
+.state { display: inline-block; font: 600 15px/1 var(--sign); padding: 5px 9px; border-radius: 3px; color: var(--panel); }
+.state.handled { background: var(--green); }
+.state.deferred { background: var(--amber); }
+.state.rejected { background: var(--ink); }
+
+.note { border-left: 6px solid var(--amber); background: var(--panel); padding: 12px 18px; margin: 18px 0; }
+
+@media (max-width: 860px) {
+  .guarantees { grid-template-columns: 1fr; gap: 28px; }
+  .docs { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .toc { position: static; }
+  .toc ol { columns: 2; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  body { font-size: 17px; }
+  .wrap { padding: 0 18px; }
+  .nav { gap: 16px; }
+  .nav .wide { display: none; }
+  .hero { padding-top: 44px; }
+  .lede { font-size: 19px; }
+  .steps li { grid-template-columns: 38px 1fr; }
+  .toc ol { columns: 1; }
+}

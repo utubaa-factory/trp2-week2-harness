@@ -5,3 +5,4 @@ state/
 versions/
 .superpowers/
 *.log
+.dev/

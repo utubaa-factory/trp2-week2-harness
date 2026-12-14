@@ -18,6 +18,7 @@ const log = (msg: string, extra: Record<string, unknown> = {}) =>
 const ROOT = join(import.meta.dirname, '..');
 const deliveryDeadlineMs = Number(process.env.DELIVERY_DEADLINE_MS ?? 120_000); // Halden: 120 s
 const commitSha = process.env.GIT_COMMIT || 'unknown';
+const VERSION = '0.2.0';
 
 const db = openDb(join(cfg.stateDir, 'harness.sqlite'));
 const store = new OrderStore(db);
@@ -59,7 +60,7 @@ const tools: FactoryTools = {
   describe: async () => ({
     contract_version: '1',
     name: 'trp2-harness',
-    version: '0.2.0',
+    version: VERSION,
     repo_url: cfg.repoUrl,
     harnesses: ['hand-written (interim)'],
     models: cfg.anthropicApiKey ? ['claude-haiku-5-5'] : [],
@@ -76,7 +77,18 @@ const tools: FactoryTools = {
 
 async function boot() {
   await runner.restoreLive();
-  const app = createApp({ secret: cfg.secret, tools, capture: (r) => appendCapture(cfg.captureDir, r), log });
+  const startedAt = Date.now();
+  const status = () => ({
+    ok: true,
+    name: 'trp2-harness',
+    version: VERSION,
+    commit: commitSha,
+    contract_version: '1',
+    models: cfg.anthropicApiKey ? ['claude-haiku-5-5'] : [],
+    live_products: store.liveProducts().length,
+    uptime_s: Math.round((Date.now() - startedAt) / 1000),
+  });
+  const app = createApp({ secret: cfg.secret, tools, status, capture: (r) => appendCapture(cfg.captureDir, r), log });
   app.listen(cfg.port, '0.0.0.0', () => log('front door listening', { port: cfg.port, commit: commitSha }));
   for (const id of store.unfinished()) void runner.run(id); // resume orders cut off by a restart
 }

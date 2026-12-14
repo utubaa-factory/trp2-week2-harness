@@ -1,11 +1,16 @@
+import { join } from 'node:path';
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { verifySignature } from './signature.ts';
 import { DeliverIn, OrderStatusIn, SubmitOrderIn, redact, type CaptureRecord, type FactoryTools } from './tools.ts';
 
+const PUBLIC_DIR = join(import.meta.dirname, 'public');
+
 export type FrontDoorDeps = {
   secret: string;
+  /** Public facts for GET /status (no secrets, tokens, order ids or ticket content). */
+  status?: () => Record<string, unknown>;
   tools: FactoryTools;
   capture?: (rec: CaptureRecord) => void;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
@@ -54,6 +59,23 @@ export function createApp(deps: FrontDoorDeps): express.Express {
   app.get('/healthz', (_req, res) => {
     res.json({ ok: true });
   });
+
+  // Public pages for reviewers: static files only, no outside requests, never any secret or order data.
+  app.get('/status', (_req, res) => {
+    res.set('cache-control', 'no-store').json(deps.status?.() ?? { ok: true });
+  });
+  app.use((req, res, next) => {
+    if (req.path !== '/mcp') {
+      res.set(
+        'content-security-policy',
+        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      );
+      res.set('x-content-type-options', 'nosniff');
+      res.set('referrer-policy', 'no-referrer');
+    }
+    next();
+  });
+  app.use(express.static(PUBLIC_DIR, { extensions: ['html'], index: 'index.html', maxAge: '5m' }));
 
   // The MAC covers the exact bytes Sim Hours sent, so read them raw and parse JSON ourselves.
   app.post('/mcp', express.raw({ type: '*/*', limit: '2mb' }), async (req, res) => {

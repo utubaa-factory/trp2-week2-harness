@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Verified Delivery Harness</title>
+  <meta name="description" content="An MCP server that takes a client's order, builds the app behind hidden checks, runs it on live traffic and ships each change without dropping a request.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2317233a'/%3E%3Cpath d='M6 20h9l6-8h5' stroke='%2337c48a' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3Cpath d='M15 20l6 0h5' stroke='%236b93f0' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <div class="wrap">
+      <a class="mark" href="/" aria-label="trp2-harness home">
+        <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#17233a"/><path d="M6 20h9l6-8h5" stroke="#37c48a" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M15 20h11" stroke="#6b93f0" stroke-width="3.5" fill="none" stroke-linecap="round"/></svg>
+        trp2-harness
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/" aria-current="page">Overview</a>
+        <a href="/docs">Docs</a>
+        <a class="wide" href="#live">Live state</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <h1>The Verified Delivery Harness</h1>
+        <p class="lede">It takes a client's order, asks their people what they actually need, builds the app behind checks it cannot see, runs it on live traffic, and ships every change without dropping a request.</p>
+        <p class="signal" data-status role="status" aria-live="polite"><span class="lamp" aria-hidden="true"></span><span data-text>Checking the harness&hellip;</span></p>
+
+        <figure class="track">
+          <div class="rail" tabindex="0" aria-label="Track diagram, scrolls sideways on small screens">
+          <svg viewBox="0 0 1100 230" role="img" aria-labelledby="track-title track-desc">
+            <title id="track-title">How an order travels and how a change goes live</title>
+            <desc id="track-desc">An order passes five stations: order in, discover, build, check and deploy. At the points, live traffic switches from version 1.0.0 on the blue line to version 1.1.0 on the green line, while 1.0.0 drains.</desc>
+            <g class="t-sleepers" aria-hidden="true">
+              <path d="M40 110H690" stroke-dasharray="2 22"/>
+            </g>
+            <path class="t-line t-main" d="M40 110H690"/>
+            <path class="t-line t-blue" d="M690 110L760 50H1060"/>
+            <path class="t-line t-green" d="M690 110L760 170H1060"/>
+            <line class="t-blade" x1="690" y1="110" x2="732" y2="74"/>
+
+            <g class="t-station"><circle cx="90" cy="110" r="14"/><circle class="fill" cx="90" cy="110" r="7"/><text class="t-label" x="90" y="156" text-anchor="middle">Order in</text><text class="t-sub" x="90" y="180" text-anchor="middle">signed call</text></g>
+            <g class="t-station"><circle cx="230" cy="110" r="14"/><circle class="fill" cx="230" cy="110" r="7"/><text class="t-label" x="230" y="156" text-anchor="middle">Discover</text><text class="t-sub" x="230" y="180" text-anchor="middle">ask their people</text></g>
+            <g class="t-station"><circle cx="370" cy="110" r="14"/><circle class="fill" cx="370" cy="110" r="7"/><text class="t-label" x="370" y="156" text-anchor="middle">Build</text><text class="t-sub" x="370" y="180" text-anchor="middle">rules as code</text></g>
+            <g class="t-station"><circle cx="510" cy="110" r="14"/><circle class="fill" cx="510" cy="110" r="7"/><text class="t-label" x="510" y="156" text-anchor="middle">Check</text><text class="t-sub" x="510" y="180" text-anchor="middle">health first</text></g>
+            <g class="t-station"><circle cx="640" cy="110" r="14"/><circle class="fill" cx="640" cy="110" r="7"/><text class="t-label" x="640" y="156" text-anchor="middle">Deploy</text><text class="t-sub" x="640" y="180" text-anchor="middle">report release</text></g>
+
+            <rect class="t-train" x="626" y="96" width="28" height="28" rx="6" opacity="0.9"/>
+
+            <text class="t-ver blue was-blue" x="800" y="36">v1.0.0 live</text>
+            <text class="t-ver blue now-blue" x="800" y="36">v1.0.0 draining, then retired</text>
+            <text class="t-ver green now-green" x="800" y="200">v1.1.0 live</text>
+          </svg>
+          </div>
+          <figcaption>Each version runs as its own process. A change starts beside the live version, passes its health check, and then the points switch: new requests go to the green line at once, and the blue line finishes what it holds before it stops.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="g-title">
+      <div class="wrap">
+        <h2 id="g-title">What it guarantees</h2>
+        <ul class="guarantees">
+          <li>
+            <h3>Every request is answered once</h3>
+            <p>Deliveries are keyed by product and request id. A repeat gets the stored answer, a duplicate that arrives mid-flight joins the first call, and no refund is paid twice.</p>
+          </li>
+          <li>
+            <h3>A switch never splits a request</h3>
+            <p>The live version is read once, before any work starts. New requests move to the new version immediately; the old one drains for up to 30 seconds, then stops.</p>
+          </li>
+          <li>
+            <h3>Code decides, the model reads</h3>
+            <p>Refund amounts, windows and approvals are plain rules in code. A small model only reads what the customer means, and every call goes through a meter with a hard $5 weekly cap.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="s-title">
+      <div class="wrap">
+        <h2 id="s-title">How an order moves</h2>
+        <p class="intro">The same five steps run for every order. A change order skips discovery and starts from the live version's policy.</p>
+        <ol class="steps">
+          <li><div><h3>The order arrives</h3><p><code>submit_order</code> is checked against its signature, stored once by order id, and answered within seconds. The work continues in the background.</p></div></li>
+          <li><div><h3>Discovery</h3><p>The harness reads the client's world and asks their people up to twelve questions, picked by role. Every question and answer is kept with the order.</p></div></li>
+          <li><div><h3>Build</h3><p>The client's rules become a versioned policy file. A change order is read into a precise difference, such as a new approval limit, and anything that cannot be read fails the order instead of guessing.</p></div></li>
+          <li><div><h3>Check</h3><p>The new version starts on a private port and must answer its health check before it can receive a single request.</p></div></li>
+          <li><div><h3>Deploy and report</h3><p>Traffic switches to the new version, the old one drains, and the release is reported to the client exactly once with the commit it was built from.</p></div></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="live" aria-labelledby="l-title">
+      <div class="wrap">
+        <h2 id="l-title">Live state</h2>
+        <p class="intro">Read from this server's <a href="/status">/status</a> when the page loads. Orders, tickets and credentials are never shown here.</p>
+        <dl class="facts">
+          <div><dt>Harness version</dt><dd data-fact="version">&hellip;</dd></div>
+          <div><dt>Built from commit</dt><dd><code data-fact="commit">&hellip;</code></dd></div>
+          <div><dt>Factory contract</dt><dd data-fact="contract_version">&hellip;</dd></div>
+          <div><dt>Products live</dt><dd data-fact="live_products">&hellip;</dd></div>
+          <div><dt>Models in use</dt><dd data-fact="models">&hellip;</dd></div>
+          <div><dt>Running for</dt><dd data-fact="uptime_s">&hellip;</dd></div>
+        </dl>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <span>Factory contract v1 at <code>POST /mcp</code>. Read the <a href="/docs">documentation</a>.</span>
+      <span>Week 2 of TRP2, built by Utubaa Systems.</span>
+    </div>
+  </footer>
+</body>
+</html>

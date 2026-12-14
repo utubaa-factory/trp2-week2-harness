@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation · trp2-harness</title>
+  <meta name="description" content="How to call the Verified Delivery Harness: Factory contract v1 tools, request signing, delivery statuses, versions and change orders.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2317233a'/%3E%3Cpath d='M6 20h9l6-8h5' stroke='%2337c48a' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3Cpath d='M15 20l6 0h5' stroke='%236b93f0' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <div class="wrap">
+      <a class="mark" href="/" aria-label="trp2-harness home">
+        <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#17233a"/><path d="M6 20h9l6-8h5" stroke="#37c48a" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M15 20h11" stroke="#6b93f0" stroke-width="3.5" fill="none" stroke-linecap="round"/></svg>
+        trp2-harness
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Overview</a>
+        <a href="/docs" aria-current="page">Docs</a>
+        <a class="wide" href="/#live">Live state</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <nav class="toc" aria-label="On this page">
+      <p>On this page</p>
+      <ol>
+        <li><a href="#connect">Connecting</a></li>
+        <li><a href="#signing">Signing requests</a></li>
+        <li><a href="#tools">The four tools</a></li>
+        <li><a href="#orders">Orders</a></li>
+        <li><a href="#deliver">Live traffic</a></li>
+        <li><a href="#versions">Versions and changes</a></li>
+        <li><a href="#desk">The interim product</a></li>
+        <li><a href="#records">Records</a></li>
+        <li><a href="#limits">Limits</a></li>
+        <li><a href="#security">Security</a></li>
+      </ol>
+    </nav>
+
+    <main id="main" class="doc">
+      <h1>Documentation</h1>
+      <p>The harness implements Factory contract v1 as an MCP server. A client sends it orders; it discovers what is needed, builds and deploys the product, serves the product's live traffic, and rolls out change orders without dropping a request. This page describes what a caller can rely on.</p>
+      <p class="signal" data-status role="status" aria-live="polite"><span class="lamp" aria-hidden="true"></span><span data-text>Checking the harness&hellip;</span></p>
+
+      <h2 id="connect">Connecting</h2>
+      <p>The harness speaks MCP over Streamable HTTP at a single endpoint:</p>
+      <pre><code>POST https://harness.utubaasystems.com/mcp</code></pre>
+      <ul>
+        <li>The server is stateless: each POST carries one JSON-RPC message and gets one JSON response. There is no session to open or close.</li>
+        <li><code>GET</code> and <code>DELETE</code> on <code>/mcp</code> answer <code>405</code>, because there is no event stream.</li>
+        <li><code>GET /healthz</code> answers <code>{"ok":true}</code> while the process is up. <code>GET /status</code> adds the version, commit and contract.</li>
+      </ul>
+
+      <h2 id="signing">Signing requests</h2>
+      <p>Every call to <code>/mcp</code> carries two headers. Both are checked before the body is parsed.</p>
+      <pre><code>Authorization: Bearer &lt;shared secret&gt;
+X-SimHours-Signature: t=&lt;unix seconds&gt;,v1=&lt;hex HMAC-SHA256&gt;</code></pre>
+      <p>The MAC is computed over the exact bytes sent, as <code>&lt;t&gt;.&lt;raw body&gt;</code>, with the shared secret as the key. The harness compares it in constant time and refuses any timestamp more than 300 seconds from its own clock, so a captured request cannot be replayed later.</p>
+      <p>A refused call answers <code>401</code> with one reason:</p>
+      <div class="table"><table>
+        <thead><tr><th scope="col">Reason</th><th scope="col">Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>missing</code></td><td>One of the two headers is absent.</td></tr>
+          <tr><td><code>bad_bearer</code></td><td>The bearer token is not the shared secret.</td></tr>
+          <tr><td><code>bad_format</code></td><td>The signature header is not <code>t=…,v1=…</code>.</td></tr>
+          <tr><td><code>stale</code></td><td>The timestamp is more than 300 seconds off.</td></tr>
+          <tr><td><code>bad_mac</code></td><td>The MAC does not match the body that arrived.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="tools">The four tools</h2>
+      <div class="table"><table>
+        <thead><tr><th scope="col">Tool</th><th scope="col">Answers within</th><th scope="col">Repeats</th><th scope="col">Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code>describe</code></td><td>5 s</td><td>Safe</td><td>Name, version, repository, harnesses and models.</td></tr>
+          <tr><td><code>submit_order</code></td><td>10 s</td><td>Same <code>order_id</code> gets the first answer</td><td>Accept a new product or a change order.</td></tr>
+          <tr><td><code>order_status</code></td><td>5 s</td><td>Safe</td><td>Where an order is, and its release once live.</td></tr>
+          <tr><td><code>deliver</code></td><td>The scenario's deadline (120 s for Halden)</td><td>Same <code>product_id</code> and <code>request_id</code> get the first answer</td><td>Pass one live request to the product's live version.</td></tr>
+        </tbody>
+      </table></div>
+      <p>Each tool returns its result as structured content and as the same JSON in a text block. A failure returns an MCP error result with a plain message.</p>
+
+      <h2 id="orders">Orders</h2>
+      <h3><code>submit_order</code></h3>
+      <p>Required: <code>order_id</code> and <code>kind</code>, which is <code>new_product</code> or <code>change</code>. A change order also needs the <code>product_id</code> it changes. The harness keeps every other field it receives, including <code>client_name</code>, <code>request_text</code>, <code>run_id</code>, <code>virtual_now</code> and the <code>world</code> credentials.</p>
+      <pre><code>{ "accepted": true,
+  "product_id": "halden-trail-3f9a1c",
+  "message": "order accepted; discovery and build run in the background" }</code></pre>
+      <ul>
+        <li>A new product's id is the client name in lowercase, followed by six characters derived from the order id, so a repeated order always gets the same id.</li>
+        <li>A change order for an unknown product answers <code>accepted: false</code> and is recorded as failed.</li>
+        <li>The answer is stored before any work starts. Sending the same <code>order_id</code> again returns it unchanged and starts nothing new.</li>
+      </ul>
+      <h3><code>order_status</code></h3>
+      <p>Returns <code>state</code>, <code>stage</code>, <code>note</code> and, once built, <code>release</code>. The states, in order:</p>
+      <p><code>queued</code>, <code>discovering</code>, <code>building</code>, <code>testing</code>, <code>deploying</code>, <code>live</code>, or <code>failed</code> with a note that says why.</p>
+
+      <h2 id="deliver">Live traffic</h2>
+      <p><code>deliver</code> takes <code>product_id</code>, <code>request_id</code>, <code>kind</code> and the request's <code>payload</code>, and forwards it to the version that is live at that moment.</p>
+      <pre><code>{ "request_id": "req-0142",
+  "status": "handled",
+  "served_by_version": "1.1.0",
+  "summary": "refunded $84.00 to the original payment (R1, R5)" }</code></pre>
+      <div class="table"><table>
+        <thead><tr><th scope="col">Status</th><th scope="col">What it means</th><th scope="col">Stored</th></tr></thead>
+        <tbody>
+          <tr><td><span class="state handled">handled</span></td><td>The request is finished.</td><td>Yes</td></tr>
+          <tr><td><span class="state deferred">deferred</span></td><td>The work continues after the answer: a refund is waiting for a person's approval, or the request ran past the harness's time guard.</td><td>Yes</td></tr>
+          <tr><td><span class="state rejected">rejected</span></td><td>No version of the product is live yet, or the request kind is not one the product handles.</td><td>Only for an unhandled kind</td></tr>
+        </tbody>
+      </table></div>
+      <ul>
+        <li><strong>Exactly once.</strong> A stored answer is returned for any repeat. A duplicate that arrives while the first is still running waits for it and gets the same answer.</li>
+        <li><strong>Errors are retried, not hidden.</strong> If the product fails, <code>deliver</code> returns an error and stores nothing, so the client's retry with the same <code>request_id</code> is served again.</li>
+        <li><strong>One version per request.</strong> The live pointer is read once, before anything is awaited. A request never starts on one version and finishes on another.</li>
+      </ul>
+
+      <h2 id="versions">Versions and changes</h2>
+      <p>A new product goes live as <code>1.0.0</code>. Each change order bumps the minor version: <code>1.1.0</code>, <code>1.2.0</code>.</p>
+      <ul>
+        <li>Each version runs as its own process on a private port, from its own policy file. All versions of one product share the product's data, so a ticket opened on 1.0.0 is finished correctly on 1.1.0.</li>
+        <li>A new version must pass its health check before it receives traffic. If it fails, the change order fails and the live version keeps serving.</li>
+        <li>The switch is a single pointer swap. The old version finishes its in-flight requests, for up to 30 seconds, and is then stopped and marked retired.</li>
+        <li>The release is reported to the client once: <code>mark_build_complete</code> for a new product, <code>report_change_live</code> for a change, each with the commit the harness was built from.</li>
+        <li>After a restart, every live version is started again before the harness accepts calls, and unfinished orders continue from where they stopped.</li>
+      </ul>
+
+      <h2 id="desk">The interim product</h2>
+      <p>For the interim run the harness delivers one product: a returns and refunds desk for Halden Trail. It answers help-desk tickets and team-chat approval decisions.</p>
+      <ul>
+        <li>The returns policy is data, not prose: windows, late-return credit, defect cover, label fees, incomplete-return deductions and the approval limit. Version 1 asks a person to approve anything over $250; the holiday change lowers that to $150, extends the window to 45 days for deliveries from November 15 to December 31, and adds a 10% bonus to late-return credit.</li>
+        <li>Rules decide every amount, in integer cents. Each reply to a customer names the policy rules it applied.</li>
+        <li>A small model, Claude Haiku 5.5, only extracts what the customer is asking for. Any id it returns must exist in the order or it is ignored, and if the model is unavailable the desk falls back to keyword reading.</li>
+        <li>Injury, legal threats, open payment disputes and frequent returners go to a person instead of being decided.</li>
+        <li>Every payment, reply and status change carries an idempotency key built from the ticket, the order line and the action.</li>
+      </ul>
+
+      <h2 id="records">Records</h2>
+      <p>The harness keeps a plain record of what it did, in files a reviewer can read directly:</p>
+      <div class="table"><table>
+        <thead><tr><th scope="col">Where</th><th scope="col">What</th></tr></thead>
+        <tbody>
+          <tr><td><code>deliveries/&lt;run_id&gt;.jsonl</code></td><td>One line per live request: version, status, virtual time, latency.</td></tr>
+          <tr><td><code>conversations/&lt;product&gt;/&lt;order&gt;.jsonl</code></td><td>Every discovery question and answer, and every change-order difference.</td></tr>
+          <tr><td><code>ledger/spend.jsonl</code></td><td>Every model call with its tokens and cost, counted against the $5 cap.</td></tr>
+          <tr><td><code>captures/</code></td><td>Each call to the front door, with credentials masked.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li><strong>Time guard.</strong> A delivery is held for at most the scenario's deadline minus 10 seconds, and never more than 90 seconds, because the proxy in front of the harness ends requests at 100 seconds. Past the guard the answer is <code>deferred</code>, and the work still completes.</li>
+        <li><strong>Request size.</strong> Bodies up to 2 MB.</li>
+        <li><strong>Discovery.</strong> At most 12 questions per order, each under 500 characters.</li>
+        <li><strong>Model spend.</strong> A hard cap of $5 for the week. When it is reached, model calls stop and the desk keeps working on keyword reading.</li>
+        <li><strong>Resources.</strong> The harness and every product version share one container limited to 4 GB of memory and 3 CPUs.</li>
+      </ul>
+
+      <h2 id="security">Security</h2>
+      <ul>
+        <li>The shared secret, model key and world tokens exist only in the server's environment. They are never committed, logged or shown on these pages.</li>
+        <li>Captured calls mask any field whose name looks like a token, secret, key, authorization or password.</li>
+        <li>The harness port is published on the server's localhost only. TLS ends at the proxy in front of it, and product versions are reachable only from inside the container.</li>
+        <li>These pages are static, load nothing from other sites, and read only <code>/status</code>.</li>
+      </ul>
+    </main>
+  </div>
+
+  <footer class="foot">
+    <div class="wrap">
+      <span>Factory contract v1 at <code>POST /mcp</code>.</span>
+      <span>Week 2 of TRP2, built by Utubaa Systems.</span>
+    </div>
+  </footer>
+</body>
+</html>
