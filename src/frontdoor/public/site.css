@@ -155,7 +155,7 @@ a:hover { text-decoration-thickness: 2px; }
 .doc ul { padding-left: 22px; }
 .doc li { margin: 6px 0; }
 .doc code { font: 500 0.88em var(--code); background: var(--panel); border: 1px solid var(--rule); border-radius: 3px; padding: 1px 5px; }
-.doc pre { background: var(--panel); border: 1px solid var(--rule); border-left: 6px solid var(--blue); border-radius: 4px; padding: 16px 18px; overflow-x: auto; font: 500 15px/1.55 var(--code); margin: 16px 0; }
+.doc pre { background: #e4ebf7; border: 1px solid #b8c8e8; border-radius: 4px; padding: 16px 18px; overflow-x: auto; font: 500 15px/1.55 var(--code); margin: 16px 0; }
 .doc pre code { background: none; border: 0; padding: 0; font: inherit; }
 
 .table { overflow-x: auto; margin: 16px 0; }
@@ -169,7 +169,6 @@ a:hover { text-decoration-thickness: 2px; }
 .state.deferred { background: var(--amber); }
 .state.rejected { background: var(--ink); }
 
-.note { border-left: 6px solid var(--amber); background: var(--panel); padding: 12px 18px; margin: 18px 0; }
 
 @media (max-width: 860px) {
   .guarantees { grid-template-columns: 1fr; gap: 28px; }
