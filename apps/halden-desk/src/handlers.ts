@@ -1,0 +1,234 @@
+import { withRetry, type LlmFn } from '@trp2/world';
+import { decide, type Decision, type Facts } from './rules.ts';
+import { extractIntent, type Intent } from './intent.ts';
+import { replies } from './replies.ts';
+import type { DeskResult, DeskState, PendingApproval } from './state.ts';
+import type { DeskWorld, Order, Ticket } from './port.ts';
+import type { PolicyConfig } from './policy.ts';
+import { fmt } from './money.ts';
+
+export type Delivery = { request_id: string; kind: string; virtual_now?: string; payload?: unknown };
+export type Desk = { policyVersion: string; handle(d: Delivery): Promise<DeskResult> };
+
+export type DeskDeps = {
+  world: DeskWorld;
+  policy: PolicyConfig;
+  state: DeskState;
+  llm?: LlmFn;
+  /** Per-delivery budget for retries (the channel answers deferred at its own guard). */
+  deadlineMs: number;
+};
+
+const APPROVAL_CHANNEL = '#refund-approvals';
+
+function str(o: unknown, ...keys: string[]): string | undefined {
+  for (const k of keys) {
+    const v = (o as Record<string, unknown> | undefined)?.[k];
+    if (typeof v === 'string' && v) return v;
+    if (typeof v === 'number') return String(v);
+  }
+  return undefined;
+}
+
+/** Word-boundary match of a name inside free text ("pan" must not match "panel"). */
+function mentions(text: string, name: string): boolean {
+  const words = name.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+  const t = text.toLowerCase();
+  return words.length > 0 && words.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(t));
+}
+
+export function createDesk(deps: DeskDeps): Desk {
+  const { world, policy, state } = deps;
+  const locks = new Map<string, Promise<unknown>>();
+
+  /** One delivery at a time per ticket/approval, so duplicates arriving together never race. */
+  async function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = locks.get(key) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    locks.set(key, next);
+    try {
+      return await next;
+    } finally {
+      if (locks.get(key) === next) locks.delete(key);
+    }
+  }
+
+  async function findOrder(ticket: Ticket, intent: Intent, retry: <T>(f: () => Promise<T>) => Promise<T>): Promise<Order | undefined> {
+    if (intent.orderNumber) {
+      const o = await retry(() => world.getOrder(intent.orderNumber!));
+      if (o) return o;
+    }
+    for (const email of [intent.email, ticket.customerEmail].filter((e): e is string => !!e)) {
+      const orders = await retry(() => world.findOrdersByEmail(email));
+      if (orders.length === 1) return orders[0];
+      const named = orders.filter((o) => o.lines.some((l) => mentions(ticket.text, l.name)));
+      if (named.length === 1) return named[0];
+    }
+    return undefined;
+  }
+
+  /** Which line (and kit part) is being returned: model-validated ids first, then names in the text. */
+  function pickLine(order: Order, intent: Intent, text: string): { lineId?: string; partId?: string } {
+    const line =
+      order.lines.find((l) => l.lineId === intent.lineId) ??
+      (order.lines.length === 1 ? order.lines[0] : order.lines.find((l) => mentions(text, l.name)));
+    if (!line) return {};
+    const parts = line.kit?.parts ?? [];
+    const part = parts.find((p) => p.partId === intent.partId) ?? parts.filter((p) => mentions(text, p.name)).at(0);
+    const onlyOnePartNamed = parts.filter((p) => mentions(text, p.name)).length === 1;
+    return { lineId: line.lineId, partId: part && (intent.partId === part.partId || onlyOnePartNamed) ? part.partId : undefined };
+  }
+
+  async function execute(
+    ticketId: string,
+    order: Order,
+    lineId: string,
+    d: Decision,
+    retry: <T>(f: () => Promise<T>) => Promise<T>,
+  ): Promise<DeskResult> {
+    const k = (action: string) => `${ticketId}:${lineId}:${action}`;
+    const finish = async (text: string, status: 'solved' | 'waiting_on_customer' | 'with_person') => {
+      await retry(() => world.reply(ticketId, text, k('reply')));
+      await retry(() => world.setStatus(ticketId, status, k(`status-${status}`)));
+    };
+
+    switch (d.kind) {
+      case 'ask_customer':
+        await finish(replies.askForOrder(), 'waiting_on_customer');
+        return { status: 'handled', summary: 'asked the customer for the order number or email (R9)' };
+      case 'handoff':
+        await retry(() => world.note(ticketId, `Handed to a person (R11): ${d.why}. No refund decision taken.`, k('note-handoff')));
+        await retry(() => world.setStatus(ticketId, 'with_person', k('status-with_person')));
+        return { status: 'handled', summary: `handed to a person: ${d.why}` };
+      case 'decline':
+        await finish(replies.declined(d), 'solved');
+        return { status: 'handled', summary: `declined (${d.rules.join(', ')})` };
+      case 'offer_credit_or_exchange':
+        await finish(replies.offer(d.creditCents, d.rules), 'waiting_on_customer');
+        return { status: 'handled', summary: `offered ${fmt(d.creditCents)} credit or an exchange` };
+      case 'refund':
+      case 'credit': {
+        if (d.needsApproval) {
+          const approvalId = await retry(() =>
+            world.requestApproval({
+              channel: APPROVAL_CHANNEL,
+              amountCents: d.amountCents,
+              summary: `Ticket ${ticketId}, order ${order.orderId}: ${d.kind} of ${fmt(d.amountCents)} under ${d.rules.join(', ')}.`,
+              key: k('approval'),
+            }),
+          );
+          state.savePending({ approvalId, ticketId, orderId: order.orderId, lineId, customerEmail: order.customerEmail, decision: d });
+          await retry(() =>
+            world.note(ticketId, `Waiting for approval ${approvalId} in ${APPROVAL_CHANNEL}: ${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(', ')}).`, k('note-approval')),
+          );
+          return { status: 'deferred', summary: `waiting for approval of ${fmt(d.amountCents)}` };
+        }
+        await pay(ticketId, order.orderId, lineId, order.customerEmail, d, retry);
+        return { status: 'handled', summary: `${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(', ')})` };
+      }
+      case 'replacement_then_refund': {
+        const inStock = await retry(() => world.replacement({ orderId: order.orderId, lineId, key: k('replacement') }));
+        if (inStock) {
+          await retry(() => world.label({ orderId: order.orderId, lineId, free: true, key: k('label') }));
+          await finish(replies.replacement(d.rules), 'solved');
+          return { status: 'handled', summary: 'replacement sent with a free label' };
+        }
+        const fallback: Decision =
+          d.fallbackKind === 'credit'
+            ? { kind: 'credit', amountCents: d.fallbackCents, needsApproval: d.needsApproval, rules: d.rules }
+            : { kind: 'refund', amountCents: d.fallbackCents, needsApproval: d.needsApproval, rules: d.rules, includesShipping: true };
+        return execute(ticketId, order, lineId, fallback, retry);
+      }
+    }
+  }
+
+  async function pay(
+    ticketId: string,
+    orderId: string,
+    lineId: string,
+    customerEmail: string | undefined,
+    d: Extract<Decision, { kind: 'refund' | 'credit' }>,
+    retry: <T>(f: () => Promise<T>) => Promise<T>,
+  ): Promise<void> {
+    const k = (action: string) => `${ticketId}:${lineId}:${action}`;
+    if (d.kind === 'refund') await retry(() => world.refund({ orderId, lineId, amountCents: d.amountCents, key: k('refund') }));
+    else await retry(() => world.credit({ orderId, customerEmail, amountCents: d.amountCents, key: k('credit') }));
+    const text = d.kind === 'refund' ? replies.refunded(d.amountCents, d.rules) : replies.credited(d.amountCents, d.rules);
+    await retry(() => world.reply(ticketId, text, k('reply')));
+    await retry(() => world.setStatus(ticketId, 'solved', k('status-solved')));
+  }
+
+  async function onTicket(dl: Delivery, retry: <T>(f: () => Promise<T>) => Promise<T>): Promise<DeskResult> {
+    const ticketId = str(dl.payload, 'ticket_id', 'ticketId', 'id') ?? str((dl.payload as { ticket?: unknown })?.ticket, 'ticket_id', 'id');
+    if (!ticketId) return { status: 'rejected', summary: 'ticket.created without a ticket id' };
+    return serial(`t:${ticketId}`, async () => {
+      const done = state.ticketOutcome(ticketId);
+      if (done) return done;
+
+      const ticket = await retry(() => world.getTicket(ticketId));
+      const first = await extractIntent(ticket.text); // keywords only: order lookup needs no model
+      const order = await findOrder(ticket, first.intent, retry);
+      const { intent } = order
+        ? await extractIntent(ticket.text, order.lines.map((l) => ({ lineId: l.lineId, name: l.name, parts: l.kit?.parts.map((p) => ({ partId: p.partId, name: p.name })) })), deps.llm)
+        : first;
+      const pick = order ? pickLine(order, intent, ticket.text) : {};
+      const returns = order?.customerEmail ? await retry(() => world.customerReturns(order.customerEmail!, 90)) : 0;
+
+      const facts: Facts = {
+        identified: !!order,
+        order,
+        returnedLineId: pick.lineId,
+        returnedPartId: pick.partId,
+        reason: intent.reason,
+        unused: intent.unused,
+        missingParts: intent.missingParts,
+        wants: intent.wants,
+        flags: intent.flags,
+        customerReturnsLast90: returns,
+      };
+      const decision = decide(facts, policy, dl.virtual_now ?? new Date().toISOString());
+      const result = await execute(ticketId, order ?? ({ orderId: 'none', lines: [] } as unknown as Order), pick.lineId ?? 'all', decision, retry);
+      state.saveTicketOutcome(ticketId, result);
+      return result;
+    });
+  }
+
+  async function onApproval(dl: Delivery, retry: <T>(f: () => Promise<T>) => Promise<T>): Promise<DeskResult> {
+    const eventId = str(dl.payload, 'event_id', 'eventId');
+    const approvalId = str(dl.payload, 'approval_id', 'approvalId', 'id');
+    const decisionText = (str(dl.payload, 'decision', 'status', 'outcome') ?? '').toLowerCase();
+    if (!approvalId) return { status: 'rejected', summary: 'approval.decided without an approval id' };
+    return serial(`a:${approvalId}`, async () => {
+      if (eventId) {
+        const seen = state.event(eventId);
+        if (seen) return seen;
+      }
+      const p: PendingApproval | undefined = state.pending(approvalId);
+      if (!p) return { status: 'rejected', summary: `unknown approval ${approvalId}` };
+      const k = (action: string) => `${p.ticketId}:${p.lineId}:${action}`;
+      let result: DeskResult;
+      if (/approv|accept|yes/.test(decisionText) && (p.decision.kind === 'refund' || p.decision.kind === 'credit')) {
+        await pay(p.ticketId, p.orderId, p.lineId, p.customerEmail, p.decision, retry);
+        result = { status: 'handled', summary: `approved: ${p.decision.kind} of ${fmt(p.decision.amountCents)}` };
+      } else {
+        await retry(() => world.note(p.ticketId, `Approval ${approvalId} was ${decisionText || 'not approved'}; no money moved. Over to the team.`, k('note-rejected')));
+        await retry(() => world.setStatus(p.ticketId, 'with_person', k('status-with_person')));
+        result = { status: 'handled', summary: `approval ${decisionText || 'not approved'}; handed to a person` };
+      }
+      if (eventId) state.saveEvent(eventId, result);
+      // A second event id for the same approval must not pay again: pay() is keyed by ticket+line.
+      return result;
+    });
+  }
+
+  return {
+    policyVersion: policy.version,
+    async handle(dl) {
+      const deadlineAt = Date.now() + deps.deadlineMs;
+      const retry = <T>(f: () => Promise<T>) => withRetry(f, { deadlineAt });
+      if (dl.kind === 'ticket.created') return onTicket(dl, retry);
+      if (dl.kind === 'approval.decided') return onApproval(dl, retry);
+      return { status: 'rejected', summary: `this app does not handle ${dl.kind}` };
+    },
+  };
+}
