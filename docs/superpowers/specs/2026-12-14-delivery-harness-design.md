@@ -76,7 +76,7 @@ Rules for the harness on this server:
   uncapped build could get production processes killed.
 - No `docker system prune`, no image/volume removal outside the `trp2` project, no edits to existing
   nginx files, no nginx restart.
-- Public address: `harness.utsolutionsplc.com` (DNS A record added by the user) → a **new** nginx
+- Public address: `harness.utubaasystems.com` (DNS A record added by the user) → a **new** nginx
   site file proxying to `127.0.0.1:8130`, certificate from Let's Encrypt (certbot). Applied with
   `nginx -t` then a graceful `systemctl reload nginx`.
 - Deploy loop: edit locally → push to GitHub → server `git pull` → `docker compose -p trp2 up -d --build`.
@@ -238,7 +238,7 @@ stage, change and delivery, computed by a script from the ledger and deliveries)
 | Fri–Sat | Container image for the sandbox (gateway env vars, git remote, no Docker), sandbox run, RESULTS/CLAIMS/DESIGN/README |
 
 ## 8. What the user must do (actions only they can take)
-- Add DNS: `harness.utsolutionsplc.com` A → 156.67.103.57.
+- Add DNS: `harness.utubaasystems.com` A → 156.67.103.57.
 - Create the GitHub App (and the empty `trp2-checks` private repo) and give its key to the server.
 - Register the harness in Sim Hours (the registration secret is shown once) and put the secret in the
   server's `.env`. Start runs and mark the submitted run.

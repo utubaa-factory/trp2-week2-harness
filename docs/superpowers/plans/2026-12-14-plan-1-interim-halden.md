@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** By Wed 2026-12-16 20:00 UTC, a harness at `https://harness.utsolutionsplc.com/mcp` plays the Halden Trail scenario from order to close: real front door, idempotent traffic channel with version attribution, blue-green change-over, and a hand-written refund desk applying R1–R12 exactly.
+**Goal:** By Wed 2026-12-16 20:00 UTC, a harness at `https://harness.utubaasystems.com/mcp` plays the Halden Trail scenario from order to close: real front door, idempotent traffic channel with version attribution, blue-green change-over, and a hand-written refund desk applying R1–R12 exactly.
 
 **Architecture:** One Node 24 TypeScript service (npm workspaces) in Docker on the shared server, behind a new nginx site. App versions run as child Node processes on local ports (design §5 C1). Money is integer cents everywhere; decisions are pure functions; a model only extracts intent into a fixed schema.
 
@@ -60,7 +60,7 @@ src/                         the harness
   traffic/channel.ts
   records/jsonl.ts
 scripts/probe-world.ts
-deploy/Dockerfile  deploy/compose.yaml  deploy/nginx/harness.utsolutionsplc.com.conf  deploy/SERVER.md
+deploy/Dockerfile  deploy/compose.yaml  deploy/nginx/harness.utubaasystems.com.conf  deploy/SERVER.md
 conversations/  deliveries/  captures/ (git-ignored raw captures; curated copies go to fixtures)
 ```
 
@@ -97,14 +97,14 @@ conversations/  deliveries/  captures/ (git-ignored raw captures; curated copies
 
 ### Task 3: Server deployment, https and real-shape capture (de-risk first)
 
-**Files:** Create `deploy/Dockerfile`, `deploy/compose.yaml`, `deploy/nginx/harness.utsolutionsplc.com.conf`, `deploy/SERVER.md`, `scripts/probe-world.ts`; fixtures under `packages/world/fixtures/`.
+**Files:** Create `deploy/Dockerfile`, `deploy/compose.yaml`, `deploy/nginx/harness.utubaasystems.com.conf`, `deploy/SERVER.md`, `scripts/probe-world.ts`; fixtures under `packages/world/fixtures/`.
 
-**Precondition (user):** DNS A record `harness.utsolutionsplc.com → 156.67.103.57` resolves (`nslookup` from the server).
+**Precondition (user):** DNS A record `harness.utubaasystems.com → 156.67.103.57` resolves (`nslookup` from the server).
 
 - [ ] **Step 1:** Dockerfile: `node:24-bookworm-slim`, `npm ci`, run `npx tsx src/main.ts`, `EXPOSE 8130`. Compose: service `harness`, project `trp2`, `ports: ["127.0.0.1:8130:8130"]`, `mem_limit: 4g`, `cpus: 3`, volumes `./state:/app/state`, `./captures:/app/captures`, `./versions:/app/versions`, `env_file: .env`, `restart: unless-stopped`.
 - [ ] **Step 2:** On the server: `git clone` into `/srv/trp2-harness`, create `.env` (user pastes `SIMHOURS_SECRET` after registration; until then a placeholder), `docker compose -p trp2 up -d --build`; check `curl -s 127.0.0.1:8130/healthz` → `{"ok":true}` and `docker ps` shows the six existing containers still up.
-- [ ] **Step 3:** Nginx site file proxying `/` to `127.0.0.1:8130` with `proxy_read_timeout 150s` and `client_max_body_size 2m`; place in `sites-available`, symlink into `sites-enabled`; `nginx -t` must print `syntax is ok`; `systemctl reload nginx`; `certbot --nginx -d harness.utsolutionsplc.com` (non-interactive flags, redirect on). Verify `curl -s https://harness.utsolutionsplc.com/healthz` → `{"ok":true}` and that each existing site still answers 200/301 (`curl -sI` on each `server_name` from `sites-enabled`). Record every command in `deploy/SERVER.md`.
-- [ ] **Step 4 (user):** Register in Sim Hours under My agents as a Harness (Factory contract v1) with `https://harness.utsolutionsplc.com/mcp`; put the shown secret in `.env`; `docker compose -p trp2 up -d`.
+- [ ] **Step 3:** Nginx site file proxying `/` to `127.0.0.1:8130` with `proxy_read_timeout 150s` and `client_max_body_size 2m`; place in `sites-available`, symlink into `sites-enabled`; `nginx -t` must print `syntax is ok`; `systemctl reload nginx`; `certbot --nginx -d harness.utubaasystems.com` (non-interactive flags, redirect on). Verify `curl -s https://harness.utubaasystems.com/healthz` → `{"ok":true}` and that each existing site still answers 200/301 (`curl -sI` on each `server_name` from `sites-enabled`). Record every command in `deploy/SERVER.md`.
+- [ ] **Step 4 (user):** Register in Sim Hours under My agents as a Harness (Factory contract v1) with `https://harness.utubaasystems.com/mcp`; put the shown secret in `.env`; `docker compose -p trp2 up -d`.
 - [ ] **Step 5:** Run the contract-check scenario. Expected: `describe` passes; other tools reach the stubs and are captured.
 - [ ] **Step 6:** `scripts/probe-world.ts <mcp_url> <factory_token>` (values from a captured `submit_order`): connects with the MCP client (`Authorization: Bearer <token>`), saves `tools/list` (names + input schemas) to `packages/world/fixtures/tools.json`, calls `view` → `fixtures/view.json`; then, on the practice copy, calls each read tool once (`helpdesk_get_ticket`, `payments_get_order`, `payments_find_orders`, `helpdesk_customer_returns`) with ids from `view` or the captured deliveries, saving responses. Curate captured `submit_order`/`deliver` bodies (tokens redacted) into `fixtures/frontdoor/`.
 - [ ] **Step 7:** Write `packages/world/fixtures/SHAPES.md`: for each tool used later, the argument names and response fields as observed. **Any later task whose assumed field names differ from SHAPES.md follows SHAPES.md.** Commit fixtures + deploy files.
