@@ -115,8 +115,39 @@
 
   <footer class="foot">
     <div class="wrap">
-      <span>Factory contract v1 at <code>POST /mcp</code>. Read the <a href="/docs">documentation</a>.</span>
-      <span>Week 2 of TRP2, built by Utubaa Systems.</span>
+      <div class="foot-grid">
+        <div class="foot-credit">
+          <a class="mark mark-light" href="/" aria-label="trp2-harness home">
+            <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#e9edf1"/><path d="M6 20h9l6-8h5" stroke="#1b7f52" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M15 20h11" stroke="#2456c9" stroke-width="3.5" fill="none" stroke-linecap="round"/></svg>
+            trp2-harness
+          </a>
+          <p class="foot-by">Built by Dawit Jogora</p>
+          <p>The Verified Delivery Harness, TRP2 week 2. It takes client orders, builds and runs their apps, and ships each change without dropping a request.</p>
+        </div>
+        <nav class="foot-col" aria-labelledby="foot-pages">
+          <h2 id="foot-pages">Pages</h2>
+          <ul>
+            <li><a href="/">Overview</a></li>
+            <li><a href="/docs">Documentation</a></li>
+            <li><a href="/#live">Live state</a></li>
+            <li><a href="/status">Status as JSON</a></li>
+          </ul>
+        </nav>
+        <div class="foot-col">
+          <h2>Connect</h2>
+          <ul>
+            <li><code>POST /mcp</code></li>
+            <li>Factory contract v1</li>
+            <li>Signed with HMAC-SHA256</li>
+            <li><a href="/docs#signing">How signing works</a></li>
+          </ul>
+        </div>
+      </div>
+      <svg class="foot-track" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12H560" stroke="#e9edf1" stroke-width="3"/><path d="M560 12L600 4H1000" stroke="#6b93f0" stroke-width="3" fill="none" stroke-dasharray="8 8"/><path d="M560 12L600 20H1000" stroke="#37c48a" stroke-width="3" fill="none"/></svg>
+      <div class="foot-base">
+        <span>&copy; 2026 Dawit Jogora. All rights reserved.</span>
+        <span>Running commit <code data-fact="commit">&hellip;</code></span>
+      </div>
     </div>
   </footer>
 </body>
