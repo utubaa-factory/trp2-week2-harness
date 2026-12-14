@@ -1,0 +1,186 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { withRetry, type LlmFn, type WorldClient } from '@trp2/world';
+import type { OrderRow, OrderStore } from './store.ts';
+import type { Registry } from '../deploy/registry.ts';
+import type { Supervisor } from '../deploy/supervisor.ts';
+import { appendJsonl } from '../records/jsonl.ts';
+import { changeDiff } from './changeDiff.ts';
+import { GENERIC_QUESTION, MAX_QUESTIONS, QUESTIONS_BY_ROLE } from './haldenQuestions.ts';
+import { POLICY_V1, type PolicyConfig } from '../../apps/halden-desk/src/policy.ts';
+import type { Release } from '../frontdoor/tools.ts';
+
+export type RunnerDeps = {
+  store: OrderStore;
+  registry: Registry;
+  supervisor: Pick<Supervisor, 'start'>;
+  /** World client with the order's factory token. */
+  factoryWorld: (o: OrderRow) => WorldClient;
+  /** The app every interim version runs (the hand-written refund desk). */
+  app: { dir: string; entry: string };
+  dirs: { versions: string; state: string; records: string };
+  release: { repoUrl: string; commitSha: string };
+  deliveryDeadlineMs: number;
+  llm?: LlmFn;
+  /** Extra env for app versions (model key, spend file). */
+  appEnv?: Record<string, string>;
+  log?: (msg: string, extra?: Record<string, unknown>) => void;
+};
+
+type Persona = { id: string; role: string };
+
+/** Objects in the `view` answer that look like people: an id plus a name or role. */
+function personasFrom(view: unknown): Persona[] {
+  const out: Persona[] = [];
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!v || typeof v !== 'object') return;
+    const o = v as Record<string, unknown>;
+    const id = o.persona_id ?? o.id;
+    if (typeof id === 'string' && (typeof o.name === 'string' || typeof o.role === 'string')) {
+      out.push({ id, role: `${o.role ?? ''} ${o.title ?? ''} ${o.name ?? ''}` });
+    }
+    Object.values(o).forEach(walk);
+  };
+  walk(view);
+  return out.filter((p, i) => out.findIndex((q) => q.id === p.id) === i);
+}
+
+function nextVersion(v: string | undefined): string {
+  if (!v) return '1.0.0';
+  const [maj, min] = v.split('.').map(Number);
+  return `${maj ?? 1}.${(min ?? 0) + 1}.0`;
+}
+
+/**
+ * Interim order runner: new product → questions → deploy the hand-written desk → mark_build_complete;
+ * change → policy diff → start the new version beside the live one → switch → report_change_live.
+ * Idempotent: a finished order is not re-run, and a run already in progress is joined.
+ */
+export class InterimRunner {
+  private running = new Map<string, Promise<void>>();
+
+  constructor(private d: RunnerDeps) {}
+
+  run(orderId: string): Promise<void> {
+    const existing = this.running.get(orderId);
+    if (existing) return existing;
+    const p = this.runOnce(orderId).finally(() => this.running.delete(orderId));
+    this.running.set(orderId, p);
+    return p;
+  }
+
+  private async runOnce(orderId: string): Promise<void> {
+    const o = this.d.store.get(orderId);
+    if (!o || o.state === 'live' || o.state === 'failed') return;
+    try {
+      if (o.kind === 'new_product') await this.newProduct(o);
+      else await this.change(o);
+    } catch (e) {
+      const note = e instanceof Error ? e.message : String(e);
+      this.d.log?.('order failed', { order_id: orderId, note });
+      this.d.store.setState(orderId, 'failed', { note });
+    }
+  }
+
+  private retry<T>(fn: () => Promise<T>): Promise<T> {
+    return withRetry(fn, { deadlineAt: Date.now() + 60_000 });
+  }
+
+  private policyFile(productId: string, version: string) {
+    return join(this.d.dirs.versions, productId, version, 'policy.json');
+  }
+
+  private async startVersion(o: OrderRow, version: string, policy: PolicyConfig): Promise<number> {
+    const file = this.policyFile(o.product_id, version);
+    mkdirSync(join(this.d.dirs.versions, o.product_id, version), { recursive: true });
+    writeFileSync(file, JSON.stringify(policy, null, 2));
+    const { port } = await this.d.supervisor.start({
+      productId: o.product_id,
+      version,
+      dir: this.d.app.dir,
+      entry: this.d.app.entry,
+      env: {
+        ...this.d.appEnv,
+        WORLD_MCP_URL: o.world?.mcp_url ?? '',
+        APP_TOKEN: o.world?.app_token ?? '',
+        STATE_DIR: join(this.d.dirs.state, 'apps', o.product_id), // shared by all versions of the product
+        POLICY_FILE: file,
+        APP_VERSION: version,
+        DELIVERY_DEADLINE_MS: String(this.d.deliveryDeadlineMs),
+      },
+    });
+    return port;
+  }
+
+  private async newProduct(o: OrderRow): Promise<void> {
+    const world = this.d.factoryWorld(o);
+    this.d.store.setState(o.order_id, 'discovering', { stage: 'questions' });
+    const view = await this.retry(() => world.call('view', {}));
+    const personas = personasFrom(view);
+    let asked = 0;
+    for (const p of personas) {
+      const qs = QUESTIONS_BY_ROLE.find((r) => r.match.test(p.role))?.questions ?? [GENERIC_QUESTION];
+      for (const question of qs) {
+        if (asked >= MAX_QUESTIONS) break;
+        asked++;
+        const answer = await this.retry(() => world.call('ask_person', { persona_id: p.id, question: question.slice(0, 500) }));
+        appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), {
+          at: new Date().toISOString(),
+          order_id: o.order_id,
+          persona_id: p.id,
+          question,
+          answer: typeof answer === 'string' ? answer : ((answer as { answer?: string })?.answer ?? JSON.stringify(answer)),
+        });
+      }
+    }
+
+    this.d.store.setState(o.order_id, 'deploying', { stage: 'start 1.0.0', note: `${asked} questions asked` });
+    const version = '1.0.0';
+    const port = await this.startVersion(o, version, POLICY_V1);
+    await this.d.registry.switchLive(o.product_id, version, port);
+
+    const release: Release = {
+      product_id: o.product_id,
+      version,
+      repo_url: this.d.release.repoUrl,
+      commit_sha: this.d.release.commitSha,
+      notes: 'Interim: hand-written refund desk (apps/halden-desk), policy v1. Plan 2 rebuilds it through the factory.',
+    };
+    if (!this.d.store.get(o.order_id)?.release) {
+      this.d.store.setState(o.order_id, 'deploying', { release });
+      await this.retry(() => world.call('mark_build_complete', { order_id: o.order_id, release }));
+    }
+    this.d.store.setState(o.order_id, 'live', { stage: 'live', note: `version ${version} on port ${port}` });
+  }
+
+  private async change(o: OrderRow): Promise<void> {
+    const world = this.d.factoryWorld(o);
+    const live = this.d.registry.live(o.product_id);
+    if (!live) throw new Error(`product ${o.product_id} has no live version to change`);
+    this.d.store.setState(o.order_id, 'building', { stage: 'policy diff' });
+
+    const current = JSON.parse(readFileSync(this.policyFile(o.product_id, live.version), 'utf8')) as PolicyConfig;
+    const { policy, diff, source } = await changeDiff(o.request_text ?? '', current, this.d.llm);
+    appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), {
+      at: new Date().toISOString(),
+      order_id: o.order_id,
+      change_text: o.request_text,
+      diff,
+      source,
+      policy_version: policy.version,
+    });
+
+    const version = nextVersion(live.version);
+    this.d.store.setState(o.order_id, 'deploying', { stage: `start ${version} beside ${live.version}` });
+    const port = await this.startVersion(o, version, policy);
+    await this.d.registry.switchLive(o.product_id, version, port);
+
+    const release: Release = { product_id: o.product_id, version, repo_url: this.d.release.repoUrl, commit_sha: this.d.release.commitSha, notes: `policy v${policy.version}: ${JSON.stringify(diff)}` };
+    if (!this.d.store.get(o.order_id)?.release) {
+      this.d.store.setState(o.order_id, 'deploying', { release });
+      await this.retry(() => world.call('report_change_live', { order_id: o.order_id, version, commit_sha: this.d.release.commitSha }));
+    }
+    this.d.store.setState(o.order_id, 'live', { stage: 'live', note: `version ${version} live; ${live.version} draining` });
+  }
+}

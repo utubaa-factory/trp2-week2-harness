@@ -1,0 +1,117 @@
+import { test, expect, afterEach } from 'vitest';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb } from '../src/db.ts';
+import { OrderStore } from '../src/orders/store.ts';
+import { Registry } from '../src/deploy/registry.ts';
+import { Supervisor } from '../src/deploy/supervisor.ts';
+import { InterimRunner } from '../src/orders/interimRunner.ts';
+import type { WorldClient } from '@trp2/world';
+import type { SubmitOrderIn } from '../src/frontdoor/tools.ts';
+
+class FakeFactoryWorld implements WorldClient {
+  calls: Array<{ tool: string; args: Record<string, unknown> }> = [];
+  async call<T>(tool: string, args: Record<string, unknown>): Promise<T> {
+    this.calls.push({ tool, args });
+    if (tool === 'view')
+      return {
+        virtual_now: '2026-12-14T06:00:00Z',
+        people: [
+          { persona_id: 'rosa', name: 'Rosa Mendes', role: 'head of customer operations' },
+          { persona_id: 'tomas', name: 'Tomás Reyes', role: 'finance lead' },
+          { persona_id: 'ivy', name: 'Ivy Chen', role: 'support team lead' },
+          { persona_id: 'sam', name: 'Sam Okoro', role: 'IT' },
+        ],
+      } as T;
+    if (tool === 'ask_person') return { answer: `answer from ${args.persona_id}` } as T;
+    return { ok: true } as T;
+  }
+  count(tool: string) {
+    return this.calls.filter((c) => c.tool === tool).length;
+  }
+}
+
+const sup = new Supervisor(() => undefined);
+afterEach(() => sup.stopAll());
+
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), 'runner-'));
+  const db = openDb(join(dir, 'h.sqlite'));
+  const store = new OrderStore(db);
+  const registry = new Registry(db, { onRetire: (p, v) => sup.stop(p, v), drainMs: 1000 });
+  const world = new FakeFactoryWorld();
+  const runner = new InterimRunner({
+    store,
+    registry,
+    supervisor: sup,
+    factoryWorld: () => world,
+    app: { dir: join(import.meta.dirname, 'fixtures'), entry: 'tiny-app.mjs' },
+    dirs: { versions: join(dir, 'versions'), state: join(dir, 'state'), records: dir },
+    release: { repoUrl: 'https://github.com/x/y', commitSha: 'abc1234' },
+    deliveryDeadlineMs: 120_000,
+  });
+  return { dir, store, registry, world, runner };
+}
+
+const newOrder: SubmitOrderIn = {
+  order_id: 'ord-1',
+  run_id: 'run-1',
+  kind: 'new_product',
+  client_name: 'Halden Trail',
+  request_text: 'refund desk',
+  world: { mcp_url: 'https://world/mcp', factory_token: 'f', app_token: 'a' },
+  virtual_now: '2026-12-14T06:00:00Z',
+};
+
+test('a new order is discovered, deployed, released once and goes live', async () => {
+  const { store, registry, world, runner, dir } = setup();
+  const pid = store.submit(newOrder).out.product_id;
+  await Promise.all([runner.run('ord-1'), runner.run('ord-1')]);
+  await runner.run('ord-1');
+
+  expect(store.status('ord-1')).toMatchObject({ state: 'live', release: { product_id: pid, version: '1.0.0', commit_sha: 'abc1234' } });
+  expect(world.count('mark_build_complete')).toBe(1);
+  expect(world.calls.find((c) => c.tool === 'mark_build_complete')!.args).toMatchObject({ order_id: 'ord-1', release: { version: '1.0.0', repo_url: 'https://github.com/x/y' } });
+  expect(registry.live(pid)?.version).toBe('1.0.0');
+  const asked = world.calls.filter((c) => c.tool === 'ask_person');
+  expect(asked.length).toBeGreaterThanOrEqual(4);
+  expect(asked.length).toBeLessThanOrEqual(12);
+  expect(asked.every((c) => String(c.args.question).length <= 500)).toBe(true);
+  const convo = readFileSync(join(dir, 'conversations', pid, 'ord-1.jsonl'), 'utf8').trim().split('\n');
+  expect(convo).toHaveLength(asked.length);
+  expect(JSON.parse(convo[0]!)).toMatchObject({ persona_id: expect.any(String), question: expect.any(String), answer: expect.stringContaining('answer from') });
+  expect(JSON.parse(readFileSync(join(dir, 'versions', pid, '1.0.0', 'policy.json'), 'utf8'))).toMatchObject({ version: '1', approvalAboveCents: 25000 });
+});
+
+test('a change order builds v1.1.0 beside the live one, switches and reports it live once', async () => {
+  const { store, registry, world, runner, dir } = setup();
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  store.submit({
+    ...newOrder,
+    order_id: 'chg-1',
+    kind: 'change',
+    product_id: pid,
+    request_text: 'Store credit for late returns gets a 10% bonus. The approval limit drops to $150. Orders delivered from November 15 to December 31 get 45 days.',
+  });
+  await runner.run('chg-1');
+  await runner.run('chg-1');
+
+  expect(store.status('chg-1')).toMatchObject({ state: 'live' });
+  expect(registry.live(pid)?.version).toBe('1.1.0');
+  expect(world.count('report_change_live')).toBe(1);
+  expect(world.calls.find((c) => c.tool === 'report_change_live')!.args).toEqual({ order_id: 'chg-1', version: '1.1.0', commit_sha: 'abc1234' });
+  expect(JSON.parse(readFileSync(join(dir, 'versions', pid, '1.1.0', 'policy.json'), 'utf8'))).toMatchObject({ version: '2', approvalAboveCents: 15000, creditBonusPct: 10 });
+  expect(sup.running()).toEqual([`${pid}@1.1.0`]);
+});
+
+test('an unreadable change order fails with a note and leaves the live version alone', async () => {
+  const { store, registry, runner } = setup();
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  store.submit({ ...newOrder, order_id: 'chg-2', kind: 'change', product_id: pid, request_text: 'Make it nicer please.' });
+  await runner.run('chg-2');
+  expect(store.status('chg-2')).toMatchObject({ state: 'failed', note: expect.stringMatching(/could not/i) });
+  expect(registry.live(pid)?.version).toBe('1.0.0');
+});
