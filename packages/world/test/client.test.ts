@@ -1,0 +1,106 @@
+import { test, expect, beforeAll, afterAll } from 'vitest';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { z } from 'zod';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { McpWorldClient, WorldError, withRetry } from '../src/index.ts';
+
+let server: Server;
+let url: string;
+let flaky = 0;
+const seenAuth: string[] = [];
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.post('/mcp', async (req, res) => {
+    seenAuth.push(req.header('authorization') ?? '');
+    const mcp = new McpServer({ name: 'fake-world', version: '1' });
+    mcp.registerTool('helpdesk_get_ticket', { inputSchema: { ticket_id: z.string() } }, async ({ ticket_id }) => ({
+      content: [{ type: 'text', text: JSON.stringify({ ticket_id, subject: 'hi' }) }],
+    }));
+    mcp.registerTool('structured', { inputSchema: {} }, async () => ({
+      content: [{ type: 'text', text: 'ignored' }],
+      structuredContent: { ok: 1 },
+    }));
+    mcp.registerTool('flaky', { inputSchema: {} }, async () => {
+      flaky++;
+      return flaky <= 2
+        ? { isError: true, content: [{ type: 'text', text: '503 Service Unavailable: help desk is down' }] }
+        : { content: [{ type: 'text', text: '{"done":true}' }] };
+    });
+    mcp.registerTool('refuses', { inputSchema: {} }, async () => ({
+      isError: true,
+      content: [{ type: 'text', text: 'refund exceeds remaining paid amount' }],
+    }));
+    const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on('close', () => void t.close());
+    await mcp.connect(t);
+    await t.handleRequest(req, res, req.body);
+  });
+  server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+});
+afterAll(() => server.close());
+
+test('calls a world tool with the bearer token and parses JSON text', async () => {
+  const c = new McpWorldClient(url, 'app-token-1');
+  expect(await c.call('helpdesk_get_ticket', { ticket_id: 'T1' })).toEqual({ ticket_id: 'T1', subject: 'hi' });
+  expect(seenAuth.at(-1)).toBe('Bearer app-token-1');
+  await c.close();
+});
+
+test('prefers structuredContent when present', async () => {
+  const c = new McpWorldClient(url, 't');
+  expect(await c.call('structured', {})).toEqual({ ok: 1 });
+  await c.close();
+});
+
+test('a tool error mentioning 503 is retriable; other tool errors are not', async () => {
+  const c = new McpWorldClient(url, 't');
+  const e1 = await c.call('flaky', {}).catch((e) => e);
+  expect(e1).toBeInstanceOf(WorldError);
+  expect(e1.retriable).toBe(true);
+  const e2 = await c.call('refuses', {}).catch((e) => e);
+  expect(e2.retriable).toBe(false);
+  await c.close();
+});
+
+test('withRetry gets through two 503s with one effect', async () => {
+  flaky = 0;
+  const c = new McpWorldClient(url, 't');
+  const r = await withRetry(() => c.call('flaky', {}), { deadlineAt: Date.now() + 10_000, baseMs: 10 });
+  expect(r).toEqual({ done: true });
+  expect(flaky).toBe(3);
+  await c.close();
+});
+
+test('withRetry gives up before the deadline when the error keeps coming', async () => {
+  let n = 0;
+  const started = Date.now();
+  const err = await withRetry(
+    async () => {
+      n++;
+      throw new WorldError('503', { retriable: true, status: 503 });
+    },
+    { deadlineAt: Date.now() + 2600, baseMs: 50, maxMs: 200 },
+  ).catch((e) => e);
+  expect(err).toBeInstanceOf(WorldError);
+  expect(n).toBeGreaterThan(1);
+  expect(Date.now() - started).toBeLessThan(2600);
+});
+
+test('withRetry does not retry a non-retriable error', async () => {
+  let n = 0;
+  await withRetry(
+    async () => {
+      n++;
+      throw new WorldError('refused', { retriable: false });
+    },
+    { deadlineAt: Date.now() + 5000, baseMs: 10 },
+  ).catch(() => undefined);
+  expect(n).toBe(1);
+});

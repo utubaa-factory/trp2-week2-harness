@@ -1,0 +1,106 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+export interface WorldClient {
+  call<T = unknown>(tool: string, args: Record<string, unknown>): Promise<T>;
+}
+
+export class WorldError extends Error {
+  readonly status?: number;
+  readonly retriable: boolean;
+  constructor(message: string, o: { retriable: boolean; status?: number }) {
+    super(message);
+    this.name = 'WorldError';
+    this.retriable = o.retriable;
+    this.status = o.status;
+  }
+}
+
+const RETRIABLE_TEXT = /\b(429|500|502|503|504)\b|unavailable|timed? ?out|temporar|try again|overloaded/i;
+
+function statusOf(e: unknown): number | undefined {
+  const code = (e as { code?: unknown })?.code;
+  return typeof code === 'number' && code >= 100 && code < 600 ? code : undefined;
+}
+
+/**
+ * The Sim Hours world's MCP server, with either the factory token (harness) or the app token (apps).
+ * One MCP session per client, opened lazily and reopened after a transport failure.
+ */
+export class McpWorldClient implements WorldClient {
+  private client?: Client;
+  private connecting?: Promise<Client>;
+
+  constructor(private mcpUrl: string, private token: string) {}
+
+  private async connect(): Promise<Client> {
+    if (this.client) return this.client;
+    this.connecting ??= (async () => {
+      const c = new Client({ name: 'trp2-harness', version: '0.1.0' });
+      await c.connect(
+        new StreamableHTTPClientTransport(new URL(this.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${this.token}` } } }),
+      );
+      this.client = c;
+      return c;
+    })().finally(() => {
+      this.connecting = undefined;
+    });
+    return this.connecting;
+  }
+
+  async call<T = unknown>(tool: string, args: Record<string, unknown>): Promise<T> {
+    let res: Awaited<ReturnType<Client['callTool']>>;
+    try {
+      const c = await this.connect();
+      res = await c.callTool({ name: tool, arguments: args });
+    } catch (e) {
+      // Transport or protocol failure: drop the session so the next call reconnects.
+      const old = this.client;
+      this.client = undefined;
+      void old?.close().catch(() => undefined);
+      const status = statusOf(e);
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new WorldError(`${tool}: ${msg}`, { status, retriable: status === undefined || status >= 500 || status === 429 || RETRIABLE_TEXT.test(msg) });
+    }
+    const text = (Array.isArray(res.content) ? res.content : [])
+      .flatMap((b: { type: string; text?: string }) => (b.type === 'text' && b.text ? [b.text] : []))
+      .join('\n');
+    if (res.isError) {
+      const m = text.match(/\b(429|5\d\d)\b/);
+      throw new WorldError(`${tool}: ${text}`, { retriable: RETRIABLE_TEXT.test(text), status: m ? Number(m[1]) : undefined });
+    }
+    if (res.structuredContent !== undefined) return res.structuredContent as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      return text as T;
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.client?.close().catch(() => undefined);
+    this.client = undefined;
+  }
+}
+
+export type RetryOptions = { deadlineAt: number; baseMs?: number; maxMs?: number; marginMs?: number };
+
+/**
+ * Retries only retriable WorldErrors, with exponential backoff and jitter,
+ * and never sleeps past `deadlineAt - marginMs` (default 2 s).
+ */
+export async function withRetry<T>(fn: () => Promise<T>, o: RetryOptions): Promise<T> {
+  const base = o.baseMs ?? 300;
+  const max = o.maxMs ?? 4000;
+  const margin = o.marginMs ?? 2000;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!(e instanceof WorldError) || !e.retriable) throw e;
+      const delay = Math.min(max, base * 2 ** attempt) * (0.5 + Math.random() / 2);
+      if (Date.now() + delay > o.deadlineAt - margin) throw e;
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+}
