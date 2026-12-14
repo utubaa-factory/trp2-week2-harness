@@ -91,10 +91,30 @@ export class InterimRunner {
     return join(this.d.dirs.versions, productId, version, 'policy.json');
   }
 
+  /**
+   * After a restart no app process is running and the live pointer is empty: start each product's
+   * live version again from its saved policy, with the newest world tokens, and point traffic at it.
+   */
+  async restoreLive(): Promise<void> {
+    for (const p of this.d.store.liveProducts()) {
+      const o = this.d.store.latestWithWorld(p.product_id);
+      if (!o) continue;
+      try {
+        const policy = JSON.parse(readFileSync(this.policyFile(p.product_id, p.live_version), 'utf8')) as PolicyConfig;
+        const port = await this.startVersion(o, p.live_version, policy);
+        this.d.registry.setLive(p.product_id, p.live_version, port);
+        this.d.log?.('restored live version', { product_id: p.product_id, version: p.live_version, port });
+      } catch (e) {
+        this.d.log?.('restore failed', { product_id: p.product_id, version: p.live_version, error: String(e) });
+      }
+    }
+  }
+
   private async startVersion(o: OrderRow, version: string, policy: PolicyConfig): Promise<number> {
     const file = this.policyFile(o.product_id, version);
     mkdirSync(join(this.d.dirs.versions, o.product_id, version), { recursive: true });
     writeFileSync(file, JSON.stringify(policy, null, 2));
+    if (!o.world) o = { ...o, world: this.d.store.latestWithWorld(o.product_id)?.world };
     const { port } = await this.d.supervisor.start({
       productId: o.product_id,
       version,
@@ -109,6 +129,7 @@ export class InterimRunner {
         APP_VERSION: version,
         DELIVERY_DEADLINE_MS: String(this.d.deliveryDeadlineMs),
       },
+      healthTimeoutMs: 60_000, // tsx cold start of the desk can pass 20 s on a busy 3-CPU container
     });
     return port;
   }

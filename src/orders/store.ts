@@ -82,6 +82,34 @@ export class OrderStore {
       | undefined;
   }
 
+  /** The product's most recent order that carried world credentials (tokens may be refreshed per order). */
+  latestWithWorld(productId: string): OrderRow | undefined {
+    const rows = this.db
+      .prepare('SELECT order_id FROM orders WHERE product_id = ? ORDER BY created_at DESC, rowid DESC')
+      .all(productId) as Array<{ order_id: string }>;
+    for (const r of rows) {
+      const o = this.get(r.order_id);
+      if (o?.world) return o;
+    }
+    return undefined;
+  }
+
+  /** Run id for the deliveries log: the product's latest order's run. */
+  runIdOf(productId: string): string | undefined {
+    const r = this.db
+      .prepare('SELECT run_id FROM orders WHERE product_id = ? AND run_id IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1')
+      .get(productId) as { run_id: string } | undefined;
+    return r?.run_id;
+  }
+
+  /** Products with a live version (restarted after a container restart). */
+  liveProducts(): Array<{ product_id: string; live_version: string }> {
+    return this.db.prepare('SELECT product_id, live_version FROM products WHERE live_version IS NOT NULL').all() as Array<{
+      product_id: string;
+      live_version: string;
+    }>;
+  }
+
   /** Orders the runner has not finished (used to resume after a restart). */
   unfinished(): string[] {
     return (

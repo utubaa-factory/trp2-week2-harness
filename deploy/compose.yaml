@@ -1,6 +1,6 @@
 # Run on the server from /srv/trp2-harness:
-#   docker compose -p trp2 -f app/deploy/compose.yaml up -d --build
-# Binds to localhost only; nginx (harness.utsolutionsplc.com) proxies to it.
+#   GIT_COMMIT=$(git -C app rev-parse HEAD) docker compose -p trp2 -f app/deploy/compose.yaml up -d --build
+# Binds to localhost only; nginx (harness.utubaasystems.com) proxies to it.
 name: trp2
 services:
   harness:
@@ -15,6 +15,7 @@ services:
       CAPTURE_DIR: /app/captures
       VERSIONS_DIR: /app/versions
       RECORDS_DIR: /app/records
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
     ports:
       - "127.0.0.1:8130:8130"
     volumes:

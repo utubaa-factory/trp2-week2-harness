@@ -106,6 +106,36 @@ test('a change order builds v1.1.0 beside the live one, switches and reports it 
   expect(sup.running()).toEqual([`${pid}@1.1.0`]);
 });
 
+test('after a restart, restoreLive starts each live version again with the latest world tokens', async () => {
+  const { store, registry, runner, dir } = setup();
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  store.submit({ ...newOrder, order_id: 'chg-3', run_id: 'run-2', kind: 'change', product_id: pid, request_text: 'The approval limit drops to $150.', world: { mcp_url: 'https://world2/mcp', factory_token: 'f2', app_token: 'a2' } });
+  await runner.run('chg-3');
+  const before = registry.live(pid)!;
+  await sup.stopAll(); // the container restarted: no app processes, empty in-memory pointer
+
+  const db2 = openDb(join(dir, 'h.sqlite'));
+  const registry2 = new Registry(db2, { onRetire: (p, v) => sup.stop(p, v) });
+  const started: Array<Record<string, string>> = [];
+  const runner2 = new InterimRunner({
+    store: new OrderStore(db2),
+    registry: registry2,
+    supervisor: { start: (s) => (started.push(s.env), sup.start(s)) },
+    factoryWorld: () => { throw new Error('not used'); },
+    app: { dir: join(import.meta.dirname, 'fixtures'), entry: 'tiny-app.mjs' },
+    dirs: { versions: join(dir, 'versions'), state: join(dir, 'state'), records: dir },
+    release: { repoUrl: 'https://github.com/x/y', commitSha: 'abc1234' },
+    deliveryDeadlineMs: 120_000,
+  });
+  expect(registry2.live(pid)).toBeUndefined();
+  await runner2.restoreLive();
+  expect(registry2.live(pid)?.version).toBe(before.version);
+  expect(started[0]).toMatchObject({ APP_VERSION: '1.1.0', WORLD_MCP_URL: 'https://world2/mcp', APP_TOKEN: 'a2' });
+  expect(sup.running()).toEqual([`${pid}@1.1.0`]);
+  expect(new OrderStore(db2).runIdOf(pid)).toBe('run-2');
+});
+
 test('an unreadable change order fails with a note and leaves the live version alone', async () => {
   const { store, registry, runner } = setup();
   const pid = store.submit(newOrder).out.product_id;

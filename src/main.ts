@@ -1,26 +1,94 @@
+import { join } from 'node:path';
+import { McpWorldClient, type WorldClient } from '@trp2/world';
 import { loadConfig } from './config.ts';
 import { createApp } from './frontdoor/server.ts';
 import { appendCapture } from './frontdoor/capture.ts';
 import type { FactoryTools } from './frontdoor/tools.ts';
+import { openDb } from './db.ts';
+import { OrderStore, type OrderRow } from './orders/store.ts';
+import { Registry } from './deploy/registry.ts';
+import { Supervisor } from './deploy/supervisor.ts';
+import { TrafficChannel } from './traffic/channel.ts';
+import { InterimRunner } from './orders/interimRunner.ts';
 
 const cfg = loadConfig();
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ at: new Date().toISOString(), msg, ...extra }));
 
-// Task 2 stubs: answer the contract and capture real payloads. Replaced in Tasks 9–11.
+const ROOT = join(import.meta.dirname, '..');
+const deliveryDeadlineMs = Number(process.env.DELIVERY_DEADLINE_MS ?? 120_000); // Halden: 120 s
+const commitSha = process.env.GIT_COMMIT || 'unknown';
+
+const db = openDb(join(cfg.stateDir, 'harness.sqlite'));
+const store = new OrderStore(db);
+const supervisor = new Supervisor((line) => process.stdout.write(line + '\n'));
+const registry = new Registry(db, { onRetire: (p, v) => supervisor.stop(p, v), drainMs: 30_000 });
+const channel = new TrafficChannel(db, registry, {
+  recordsDir: cfg.recordsDir,
+  deadlineMs: deliveryDeadlineMs,
+  guardCapMs: 90_000, // Cloudflare ends proxied requests at 100 s
+  runIdOf: (pid) => store.runIdOf(pid),
+});
+
+const worlds = new Map<string, WorldClient>();
+const factoryWorld = (o: OrderRow): WorldClient => {
+  if (!o.world) throw new Error(`order ${o.order_id} carries no world credentials`);
+  const k = `${o.world.mcp_url}\u0000${o.world.factory_token}`;
+  let c = worlds.get(k);
+  if (!c) worlds.set(k, (c = new McpWorldClient(o.world.mcp_url, o.world.factory_token)));
+  return c;
+};
+
+const runner = new InterimRunner({
+  store,
+  registry,
+  supervisor,
+  factoryWorld,
+  app: { dir: join(ROOT, 'apps', 'halden-desk'), entry: 'src/main.ts' },
+  dirs: { versions: cfg.versionsDir, state: cfg.stateDir, records: cfg.recordsDir },
+  release: { repoUrl: cfg.repoUrl, commitSha },
+  deliveryDeadlineMs,
+  appEnv: {
+    SPEND_FILE: join(cfg.recordsDir, 'ledger', 'spend.jsonl'),
+    ...(cfg.anthropicApiKey ? { ANTHROPIC_API_KEY: cfg.anthropicApiKey } : {}),
+  },
+  log,
+});
+
 const tools: FactoryTools = {
   describe: async () => ({
     contract_version: '1',
     name: 'trp2-harness',
-    version: '0.1.0',
+    version: '0.2.0',
     repo_url: cfg.repoUrl,
     harnesses: ['hand-written (interim)'],
-    models: ['claude-haiku-5-5'],
+    models: cfg.anthropicApiKey ? ['claude-haiku-5-5'] : [],
   }),
-  submitOrder: async (i) => ({ accepted: true, product_id: i.product_id ?? `p-${i.order_id}`, message: 'captured (stub)' }),
-  orderStatus: async () => ({ state: 'queued', stage: 'stub', note: 'capture-only build' }),
-  deliver: async (i) => ({ request_id: i.request_id, status: 'deferred', served_by_version: 'none', summary: 'capture-only build' }),
+  submitOrder: async (i) => {
+    const { created, out } = store.submit(i);
+    log('submit_order', { order_id: i.order_id, kind: i.kind, created, accepted: out.accepted, product_id: out.product_id });
+    if (out.accepted) void runner.run(i.order_id); // background; run() joins a run already in progress
+    return out;
+  },
+  orderStatus: async (i) => store.status(i.order_id),
+  deliver: (i) => channel.deliver(i),
 };
 
-const app = createApp({ secret: cfg.secret, tools, capture: (r) => appendCapture(cfg.captureDir, r), log });
-app.listen(cfg.port, '0.0.0.0', () => log('front door listening', { port: cfg.port }));
+async function boot() {
+  await runner.restoreLive();
+  const app = createApp({ secret: cfg.secret, tools, capture: (r) => appendCapture(cfg.captureDir, r), log });
+  app.listen(cfg.port, '0.0.0.0', () => log('front door listening', { port: cfg.port, commit: commitSha }));
+  for (const id of store.unfinished()) void runner.run(id); // resume orders cut off by a restart
+}
+
+for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(sig, () => {
+    log('shutting down', { signal: sig });
+    void supervisor.stopAll().finally(() => process.exit(0));
+  });
+}
+
+boot().catch((e) => {
+  log('boot failed', { error: String(e) });
+  process.exit(1);
+});
