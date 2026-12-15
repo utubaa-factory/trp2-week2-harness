@@ -267,21 +267,36 @@ export class McpDeskWorld implements DeskWorld {
   }
 
   async post(channel: string, text: string, key: string): Promise<void> {
-    await this.invoke(['teamchat_post', 'teamchat_send', 'teamchat_message'], { channel, text, message: text, body: text, idempotency_key: key });
+    await withChannel(channel, (ch) => this.invoke(['teamchat_post', 'teamchat_send', 'teamchat_message'], { channel: ch, text, message: text, body: text, idempotency_key: key }));
   }
 
   async requestApproval(o: { channel: string; amountCents: Cents; summary: string; subject?: string; key: string }): Promise<string> {
-    const r = await this.invoke(['teamchat_request_approval'], {
-      channel: o.channel,
+    const r = await withChannel(o.channel, (ch) => this.invoke(['teamchat_request_approval'], {
+      channel: ch,
       subject: o.subject ?? o.summary.slice(0, 200),
       amount: o.amountCents,
       amount_cents: o.amountCents,
       reason: o.summary,
       summary: o.summary,
       idempotency_key: o.key,
-    });
+    }));
     const id = str(r, 'data.approval_id', 'data.id', 'approval_id', 'approvalId', 'id', 'approval.id', 'data.approval.id');
     if (!id) throw new WorldError(`teamchat_request_approval returned no approval id: ${JSON.stringify(r).slice(0, 200)}`, { retriable: false });
     return id;
+  }
+}
+
+/** "#approvals" ↔ "approvals": the world may name channels either way. */
+function otherSpelling(channel: string): string {
+  return channel.startsWith('#') ? channel.slice(1) : `#${channel}`;
+}
+
+/** Calls f with the channel, and once more with its other spelling if the world says the channel is unknown. */
+async function withChannel<T>(channel: string, f: (c: string) => Promise<T>): Promise<T> {
+  try {
+    return await f(channel);
+  } catch (e) {
+    if (e instanceof WorldError && /channel[_ ](unknown|not[_ ]found)|unknown[_ ]channel|no[_ ]such[_ ]channel/i.test(e.message)) return f(otherSpelling(channel));
+    throw e;
   }
 }

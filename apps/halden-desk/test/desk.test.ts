@@ -1,4 +1,5 @@
 import { test, expect, beforeEach } from 'vitest';
+import { WorldError } from '@trp2/world';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -279,4 +280,16 @@ test('a daily summary schedule posts one summary of handled tickets to the team 
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ channel: '#approvals' });
   expect(String(posts[0]!.text)).toMatch(/1 ticket/);
+});
+
+test('a failed refund announcement does not stop the reply or the status', async () => {
+  const d = desk({ ...POLICY_V1, refundAnnounceChannel: '#nowhere' });
+  world.post = async () => {
+    throw new WorldError('teamchat_post: channel_unknown', { retriable: false });
+  };
+  const r = await ticket(d, 'T70', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+  expect(r.status).toBe('handled');
+  expect(world.money()).toHaveLength(1);
+  expect(world.statuses.get('T70')).toBe('solved');
+  expect(world.effects.some((e) => e.op === 'reply')).toBe(true);
 });

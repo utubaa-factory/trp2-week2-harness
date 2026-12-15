@@ -82,14 +82,7 @@ export class McpWorldClient implements WorldClient {
         out = text;
       }
     }
-    // The world wraps answers as { ok, data, error }: ok:false is a failure even without isError.
-    const env = out as { ok?: unknown; error?: { code?: string; message?: string } } | undefined;
-    if (env && typeof env === "object" && env.ok === false) {
-      const code = env.error?.code ?? "error";
-      const msg = `${tool}: ${code}: ${env.error?.message ?? ""}`;
-      throw new WorldError(msg, { retriable: RETRIABLE_TEXT.test(code) || /rate_limit|unavailable|timeout|internal/.test(code) });
-    }
-    return out as T;
+    return unwrapWorldAnswer(tool, out) as T;
   }
 
   async tools(): Promise<ToolSpec[]> {
@@ -130,4 +123,31 @@ export async function withRetry<T>(fn: () => Promise<T>, o: RetryOptions): Promi
       await new Promise((r) => setTimeout(r, delay));
     }
   }
+}
+
+const RETRIABLE_CODE = /rate_limit|unavailable|timeout|internal|busy|try_again/i;
+
+/**
+ * The world wraps every answer: { ok, data: { status, replayed, response, tool }, error, grade }.
+ * Returns `response`. ok:false, or data.status "error", is a failure (WorldError), even without isError.
+ * Answers without that envelope pass through unchanged.
+ */
+export function unwrapWorldAnswer(tool: string, out: unknown): unknown {
+  if (!out || typeof out !== 'object') return out;
+  const env = out as { ok?: unknown; data?: unknown; error?: { code?: string; message?: string } | string | null };
+  if (env.ok === false) {
+    const code = typeof env.error === 'string' ? env.error : (env.error?.code ?? 'error');
+    const message = typeof env.error === 'object' && env.error ? (env.error.message ?? '') : '';
+    throw new WorldError(`${tool}: ${code}: ${message}`, { retriable: RETRIABLE_CODE.test(code) });
+  }
+  const data = env.data as { status?: unknown; response?: unknown } | undefined;
+  if (env.ok === true && data && typeof data === 'object' && 'response' in data) {
+    if (data.status === 'error') {
+      const r = data.response as { error?: unknown; code?: unknown; message?: unknown } | undefined;
+      const code = String(r?.error ?? r?.code ?? 'error');
+      throw new WorldError(`${tool}: ${code}${r?.message ? `: ${String(r.message)}` : ''}`, { retriable: RETRIABLE_CODE.test(code) });
+    }
+    return data.response;
+  }
+  return out;
 }

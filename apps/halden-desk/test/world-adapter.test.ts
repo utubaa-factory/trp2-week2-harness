@@ -92,6 +92,12 @@ describe('McpDeskWorld against the captured schemas', () => {
     expect(c.calls[0]!.args).toEqual({ channel: '#refund-approvals', subject: 'T1', amount: 30000, reason: 'Ticket T1: refund $300', idempotency_key: 'k' });
   });
 
+  it('retries a post with the other channel spelling when the world does not know the channel', async () => {
+    const c = new RecordingClient({ teamchat_post: (a: Record<string, unknown>) => (a.channel === '#approvals' ? new WorldError('teamchat_post: channel_unknown', { retriable: false }) : { ok: true }) }, CAPTURED);
+    await new McpDeskWorld(c).post('#approvals', 'hi', 'k');
+    expect(c.calls.map((x) => x.args.channel)).toEqual(['#approvals', 'approvals']);
+  });
+
   it('posts in a team channel through teamchat_post with only its declared fields', async () => {
     const c = new RecordingClient({ teamchat_post: { ok: true } }, CAPTURED);
     await new McpDeskWorld(c).post('#approvals', 'Refund issued: $1.00', 'k-post');

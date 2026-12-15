@@ -173,7 +173,8 @@ export function createDesk(deps: DeskDeps): Desk {
     else await retry(() => world.credit({ orderId, customerEmail, amountCents: d.amountCents, reason: `Ticket ${ticketId}: store credit under Halden returns policy ${d.rules.join(", ")}`, key: k("credit") }));
     if (d.kind === "refund" && policy.refundAnnounceChannel) {
       const channel = policy.refundAnnounceChannel;
-      await retry(() => world.post(channel, `Refund issued: ${fmt(d.amountCents)} on order ${orderId} (ticket ${ticketId}; ${d.rules.join(", ")}).`, k("post-refund")));
+      // Best effort: the money has moved, so a failed announcement must not stop the reply.
+      await retry(() => world.post(channel, `Refund issued: ${fmt(d.amountCents)} on order ${orderId} (ticket ${ticketId}; ${d.rules.join(", ")}).`, k("post-refund"))).catch(() => undefined);
     }
     const text = d.kind === 'refund' ? replies.refunded(d.amountCents, d.rules) : replies.credited(d.amountCents, d.rules);
     await retry(() => world.reply(ticketId, text, k('reply')));
@@ -222,7 +223,11 @@ export function createDesk(deps: DeskDeps): Desk {
     const all = state.ticketOutcomes();
     const by = (s: string) => all.filter((r) => r.status === s).length;
     const text = `Daily summary for ${day}: ${all.length} ticket${all.length === 1 ? '' : 's'} worked (${by('handled')} handled, ${by('deferred')} waiting on approval, ${by('rejected')} rejected).`;
-    await retry(() => world.post(channel, text, `summary:${dl.kind}:${day}`));
+    try {
+      await retry(() => world.post(channel, text, `summary:${dl.kind}:${day}`));
+    } catch (e) {
+      return { status: 'handled', summary: `daily summary not posted in ${channel}: ${String(e).slice(0, 120)}` };
+    }
     return { status: 'handled', summary: `posted the daily summary in ${channel}` };
   }
 
