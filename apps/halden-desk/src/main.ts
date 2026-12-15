@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { McpWorldClient, SpendMeter, meteredLlm } from '@trp2/world';
+import { McpWorldClient, SpendMeter, meteredLlm, type WorldClient } from '@trp2/world';
 import { createDesk } from './handlers.ts';
 import { createDeskServer } from './server.ts';
 import { DeskState } from './state.ts';
@@ -19,18 +19,48 @@ const need = (k: string) => {
 const version = env.APP_VERSION ?? 'dev';
 const stateDir = need('STATE_DIR');
 const policy = PolicyConfigSchema.parse(JSON.parse(readFileSync(need('POLICY_FILE'), 'utf8')));
-const world = new McpDeskWorld(new McpWorldClient(need('WORLD_MCP_URL'), need('APP_TOKEN')));
+// Every world answer is kept (truncated) beside the desk state: the real result shapes are evidence for the next build.
+const trace = (rec: Record<string, unknown>) => {
+  try {
+    appendFileSync(join(stateDir, 'world-calls.jsonl'), JSON.stringify({ at: new Date().toISOString(), version, ...rec }).slice(0, 6000) + '\n');
+  } catch {
+    // diagnostics only
+  }
+};
+const mcp = new McpWorldClient(need('WORLD_MCP_URL'), need('APP_TOKEN'));
+const traced: WorldClient = {
+  async call<T>(tool: string, args: Record<string, unknown>): Promise<T> {
+    try {
+      const result = await mcp.call<T>(tool, args);
+      trace({ tool, args, result });
+      return result;
+    } catch (e) {
+      trace({ tool, args, error: String(e) });
+      throw e;
+    }
+  },
+  tools: () => mcp.tools(),
+};
+const world = new McpDeskWorld(traced);
 const llm = env.ANTHROPIC_API_KEY
   ? meteredLlm(anthropicRawLlm(env.ANTHROPIC_API_KEY), new SpendMeter(env.SPEND_FILE ?? join(stateDir, 'spend.jsonl')), `halden-desk@${version} intent`)
   : undefined;
 
-const desk = createDesk({
+const inner = createDesk({
   world,
   policy,
   state: new DeskState(join(stateDir, 'desk.sqlite')),
   llm,
   deadlineMs: Number(env.DELIVERY_DEADLINE_MS ?? 120_000),
 });
+const desk: typeof inner = {
+  ...inner,
+  handle: async (dl) => {
+    trace({ delivery: dl.kind, request_id: dl.request_id, virtual_now: dl.virtual_now, payload: dl.payload });
+    return inner.handle(dl);
+  },
+};
+
 
 const port = Number(need('PORT'));
 createDeskServer(desk, version).listen(port, '127.0.0.1', () =>

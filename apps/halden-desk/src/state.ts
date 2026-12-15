@@ -36,6 +36,9 @@ export class DeskState {
   ticketOutcome(ticketId: string) {
     return this.get<DeskResult>('SELECT result_json AS j FROM ticket_outcomes WHERE ticket_id = ?', ticketId);
   }
+  ticketOutcomes(): DeskResult[] {
+    return (this.db.prepare('SELECT result_json AS j FROM ticket_outcomes').all() as { j: string }[]).map((r) => JSON.parse(r.j) as DeskResult);
+  }
   saveTicketOutcome(ticketId: string, r: DeskResult) {
     this.put('INSERT OR IGNORE INTO ticket_outcomes VALUES (?, ?, ?)', ticketId, r);
   }

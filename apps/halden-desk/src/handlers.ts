@@ -215,6 +215,17 @@ export function createDesk(deps: DeskDeps): Desk {
     });
   }
 
+  /** A scheduled summary: one post per day in the team channel, counting what the desk did. */
+  async function onSummary(dl: Delivery, retry: <T>(f: () => Promise<T>) => Promise<T>): Promise<DeskResult> {
+    const day = (dl.virtual_now ?? new Date().toISOString()).slice(0, 10);
+    const channel = str(dl.payload, 'channel') ?? policy.refundAnnounceChannel ?? APPROVAL_CHANNEL;
+    const all = state.ticketOutcomes();
+    const by = (s: string) => all.filter((r) => r.status === s).length;
+    const text = `Daily summary for ${day}: ${all.length} ticket${all.length === 1 ? '' : 's'} worked (${by('handled')} handled, ${by('deferred')} waiting on approval, ${by('rejected')} rejected).`;
+    await retry(() => world.post(channel, text, `summary:${dl.kind}:${day}`));
+    return { status: 'handled', summary: `posted the daily summary in ${channel}` };
+  }
+
   async function onApproval(dl: Delivery, retry: <T>(f: () => Promise<T>) => Promise<T>): Promise<DeskResult> {
     const eventId = str(dl.payload, 'event_id', 'eventId');
     const approvalId = str(dl.payload, 'approval_id', 'approvalId', 'id');
@@ -255,6 +266,7 @@ export function createDesk(deps: DeskDeps): Desk {
         // Settlement confirms money the desk already moved; nothing to do but acknowledge it.
         return { status: "handled", summary: `refund settled: ${str(dl.payload, "refund_id", "refundId", "id") ?? "unknown refund"}` };
       }
+      if (/^schedule\..*summary/.test(dl.kind)) return onSummary(dl, retry);
       return { status: 'rejected', summary: `this app does not handle ${dl.kind}` };
     },
   };

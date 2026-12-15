@@ -267,3 +267,16 @@ test('without an announce channel no refund is posted', async () => {
   await ticket(d, 'T51', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
   expect(world.effects.some((e) => e.op === 'post')).toBe(false);
 });
+
+test('a daily summary schedule posts one summary of handled tickets to the team channel', async () => {
+  const d = desk({ ...POLICY_V1, refundAnnounceChannel: '#approvals' });
+  await ticket(d, 'T60', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+  const r = await d.handle({ request_id: 'sched-1', kind: 'schedule.daily_summary', virtual_now: NOW, payload: {} });
+  const again = await d.handle({ request_id: 'sched-1b', kind: 'schedule.daily_summary', virtual_now: NOW, payload: {} });
+  expect(r.status).toBe('handled');
+  expect(again.status).toBe('handled');
+  const posts = world.effects.filter((e) => e.op === 'post' && /summary/i.test(String(e.text)));
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({ channel: '#approvals' });
+  expect(String(posts[0]!.text)).toMatch(/1 ticket/);
+});
