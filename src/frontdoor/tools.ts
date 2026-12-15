@@ -26,7 +26,7 @@ export type SubmitOrderOut = { accepted: boolean; product_id: string; message: s
 
 export const OrderStatusIn = z.object({ order_id: z.string() }).passthrough();
 export type OrderState = 'queued' | 'discovering' | 'building' | 'testing' | 'deploying' | 'live' | 'failed';
-export type Release = { product_id: string; version: string; repo_url: string; commit_sha: string; image_digest?: string; notes?: string };
+export type Release = { product_id: string; version: string; repo_url: string; commit_sha?: string; image_digest?: string; webhook_url?: string; endpoints?: Record<string, string>; notes?: string };
 export type OrderStatusOut = { state: OrderState; stage: string; note: string; release?: Release };
 
 export const DeliverIn = z

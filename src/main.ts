@@ -48,6 +48,7 @@ const runner = new InterimRunner({
   app: { dir: join(ROOT, 'apps', 'halden-desk'), entry: 'src/main.ts' },
   dirs: { versions: cfg.versionsDir, state: cfg.stateDir, records: cfg.recordsDir },
   release: { repoUrl: cfg.repoUrl, commitSha },
+  publicBaseUrl: process.env.PUBLIC_BASE_URL || 'https://harness.utubaasystems.com',
   deliveryDeadlineMs,
   appEnv: {
     SPEND_FILE: join(cfg.recordsDir, 'ledger', 'spend.jsonl'),
@@ -88,7 +89,21 @@ async function boot() {
     live_products: store.liveProducts().length,
     uptime_s: Math.round((Date.now() - startedAt) / 1000),
   });
-  const app = createApp({ secret: cfg.secret, tools, status, capture: (r) => appendCapture(cfg.captureDir, r), log });
+  const hooks = {
+    secretsFor: (pid: string) => {
+      const w = store.latestWithWorld(pid)?.world;
+      return [w?.webhook_secret, w?.inbound_secret].filter((s): s is string => typeof s === 'string' && s.length > 0);
+    },
+    deliver: (i: Parameters<typeof channel.deliver>[0]) => channel.deliver(i),
+  };
+  const appHealth = async (pid: string) => {
+    const live = registry.live(pid);
+    if (!live) return { status: 503, body: { ok: false, product_id: pid, live: false } };
+    const r = await fetch(`http://127.0.0.1:${live.port}/health`, { signal: AbortSignal.timeout(5_000) });
+    const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    return { status: r.ok ? 200 : 503, body: { ...body, ok: r.ok, product_id: pid, version: live.version } };
+  };
+  const app = createApp({ secret: cfg.secret, tools, status, hooks, appHealth, capture: (r) => appendCapture(cfg.captureDir, r), log });
   app.listen(cfg.port, '0.0.0.0', () => log('front door listening', { port: cfg.port, commit: commitSha }));
   for (const id of store.unfinished()) void runner.run(id); // resume orders cut off by a restart
 }

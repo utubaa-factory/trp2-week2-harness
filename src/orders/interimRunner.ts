@@ -20,6 +20,8 @@ export type RunnerDeps = {
   app: { dir: string; entry: string };
   dirs: { versions: string; state: string; records: string };
   release: { repoUrl: string; commitSha: string };
+  /** Public base URL of the front door: the release names the app's health and webhook URLs under it. */
+  publicBaseUrl?: string;
   deliveryDeadlineMs: number;
   llm?: LlmFn;
   /** Extra env for app versions (model key, spend file). */
@@ -85,6 +87,17 @@ export class InterimRunner {
 
   private retry<T>(fn: () => Promise<T>): Promise<T> {
     return withRetry(fn, { deadlineAt: Date.now() + 60_000 });
+  }
+
+  /** commit_sha only when it is a real hex sha (the world refuses anything else). */
+  private sha(): { commit_sha?: string } {
+    return /^[0-9a-f]{7,64}$/.test(this.d.release.commitSha) ? { commit_sha: this.d.release.commitSha } : {};
+  }
+
+  private publicUrls(productId: string): { webhook_url?: string; endpoints?: Record<string, string> } {
+    const base = this.d.publicBaseUrl?.replace(/\/$/, "");
+    if (!base || !base.startsWith("https://")) return {};
+    return { webhook_url: `${base}/hooks/${productId}`, endpoints: { health: `${base}/apps/${productId}/health` } };
   }
 
   private policyFile(productId: string, version: string) {
@@ -165,12 +178,14 @@ export class InterimRunner {
       product_id: o.product_id,
       version,
       repo_url: this.d.release.repoUrl,
-      commit_sha: this.d.release.commitSha,
+      ...this.sha(),
+      ...this.publicUrls(o.product_id),
       notes: 'Interim: hand-written refund desk (apps/halden-desk), policy v1. Plan 2 rebuilds it through the factory.',
     };
     if (!this.d.store.get(o.order_id)?.release) {
-      this.d.store.setState(o.order_id, 'deploying', { release });
+      // Call first, record after: a lost record repeats the call (the world dedupes), a record before a failed call would skip it forever.
       await this.retry(() => world.call('mark_build_complete', { order_id: o.order_id, release }));
+      this.d.store.setState(o.order_id, 'deploying', { release });
     }
     this.d.store.setState(o.order_id, 'live', { stage: 'live', note: `version ${version} on port ${port}` });
   }
@@ -197,10 +212,10 @@ export class InterimRunner {
     const port = await this.startVersion(o, version, policy);
     await this.d.registry.switchLive(o.product_id, version, port);
 
-    const release: Release = { product_id: o.product_id, version, repo_url: this.d.release.repoUrl, commit_sha: this.d.release.commitSha, notes: `policy v${policy.version}: ${JSON.stringify(diff)}` };
+    const release: Release = { product_id: o.product_id, version, repo_url: this.d.release.repoUrl, ...this.sha(), notes: `${policy.version === current.version ? "config" : "policy v" + policy.version}: ${JSON.stringify(diff)}`.slice(0, 1800) };
     if (!this.d.store.get(o.order_id)?.release) {
-      this.d.store.setState(o.order_id, 'deploying', { release });
-      await this.retry(() => world.call('report_change_live', { order_id: o.order_id, version, commit_sha: this.d.release.commitSha }));
+      await this.retry(() => world.call("report_change_live", { order_id: o.order_id, version, ...this.sha(), ...(this.publicUrls(o.product_id).endpoints ? { endpoints: this.publicUrls(o.product_id).endpoints } : {}) }));
+      this.d.store.setState(o.order_id, "deploying", { release });
     }
     this.d.store.setState(o.order_id, 'live', { stage: 'live', note: `version ${version} live; ${live.version} draining` });
   }

@@ -2,7 +2,7 @@ import type { Cents } from './money.ts';
 import type { Facts } from './rules.ts';
 
 /** A help-desk ticket as the desk needs it. */
-export type Ticket = { ticketId: string; text: string; customerEmail?: string };
+export type Ticket = { ticketId: string; text: string; customerEmail?: string; orderId?: string };
 
 export type Order = NonNullable<Facts['order']> & { customerEmail?: string };
 
@@ -22,10 +22,12 @@ export interface DeskWorld {
   note(ticketId: string, text: string, key: string): Promise<void>;
   setStatus(ticketId: string, status: TicketStatus, key: string): Promise<void>;
 
-  refund(o: { orderId: string; lineId: string; amountCents: Cents; key: string }): Promise<void>;
-  credit(o: { orderId: string; customerEmail?: string; amountCents: Cents; key: string }): Promise<void>;
+  refund(o: { orderId: string; lineId: string; amountCents: Cents; reason?: string; key: string }): Promise<void>;
+  credit(o: { orderId: string; customerEmail?: string; amountCents: Cents; reason?: string; key: string }): Promise<void>;
   /** Returns false when the item is out of stock. */
-  replacement(o: { orderId: string; lineId: string; key: string }): Promise<boolean>;
-  label(o: { orderId: string; lineId: string; free: boolean; key: string }): Promise<void>;
-  requestApproval(o: { channel: string; amountCents: Cents; summary: string; key: string }): Promise<string>;
+  replacement(o: { orderId: string; lineId: string; reason?: string; key: string }): Promise<boolean>;
+  label(o: { orderId: string; lineId: string; free: boolean; reason?: string; key: string }): Promise<void>;
+  requestApproval(o: { channel: string; amountCents: Cents; summary: string; subject?: string; key: string }): Promise<string>;
+  /** Post a message in a team channel. */
+  post(channel: string, text: string, key: string): Promise<void>;
 }

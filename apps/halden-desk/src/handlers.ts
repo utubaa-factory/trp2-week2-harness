@@ -130,6 +130,7 @@ export function createDesk(deps: DeskDeps): Desk {
             world.requestApproval({
               channel: APPROVAL_CHANNEL,
               amountCents: d.amountCents,
+              subject: ticketId,
               summary: `Ticket ${ticketId}, order ${order.orderId}: ${d.kind} of ${fmt(d.amountCents)} under ${d.rules.join(', ')}.`,
               key: k('approval'),
             }),
@@ -144,9 +145,9 @@ export function createDesk(deps: DeskDeps): Desk {
         return { status: 'handled', summary: `${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(', ')})` };
       }
       case 'replacement_then_refund': {
-        const inStock = await retry(() => world.replacement({ orderId: order.orderId, lineId, key: k('replacement') }));
+        const inStock = await retry(() => world.replacement({ orderId: order.orderId, lineId, reason: `Defect cover, replacement first (${d.rules.join(", ")})`, key: k("replacement") }));
         if (inStock) {
-          await retry(() => world.label({ orderId: order.orderId, lineId, free: true, key: k('label') }));
+          await retry(() => world.label({ orderId: order.orderId, lineId, free: true, reason: `Free return label: Halden error (${d.rules.join(", ")})`, key: k("label") }));
           await finish(replies.replacement(d.rules), 'solved');
           return { status: 'handled', summary: 'replacement sent with a free label' };
         }
@@ -168,8 +169,12 @@ export function createDesk(deps: DeskDeps): Desk {
     retry: <T>(f: () => Promise<T>) => Promise<T>,
   ): Promise<void> {
     const k = (action: string) => `${ticketId}:${lineId}:${action}`;
-    if (d.kind === 'refund') await retry(() => world.refund({ orderId, lineId, amountCents: d.amountCents, key: k('refund') }));
-    else await retry(() => world.credit({ orderId, customerEmail, amountCents: d.amountCents, key: k('credit') }));
+    if (d.kind === 'refund') await retry(() => world.refund({ orderId, lineId, amountCents: d.amountCents, reason: `Ticket ${ticketId}: refund under Halden returns policy ${d.rules.join(", ")}`, key: k("refund") }));
+    else await retry(() => world.credit({ orderId, customerEmail, amountCents: d.amountCents, reason: `Ticket ${ticketId}: store credit under Halden returns policy ${d.rules.join(", ")}`, key: k("credit") }));
+    if (d.kind === "refund" && policy.refundAnnounceChannel) {
+      const channel = policy.refundAnnounceChannel;
+      await retry(() => world.post(channel, `Refund issued: ${fmt(d.amountCents)} on order ${orderId} (ticket ${ticketId}; ${d.rules.join(", ")}).`, k("post-refund")));
+    }
     const text = d.kind === 'refund' ? replies.refunded(d.amountCents, d.rules) : replies.credited(d.amountCents, d.rules);
     await retry(() => world.reply(ticketId, text, k('reply')));
     await retry(() => world.setStatus(ticketId, 'solved', k('status-solved')));
@@ -184,7 +189,7 @@ export function createDesk(deps: DeskDeps): Desk {
 
       const ticket = await retry(() => world.getTicket(ticketId));
       const first = await extractIntent(ticket.text); // keywords only: order lookup needs no model
-      const order = await findOrder(ticket, first.intent, retry, str(dl.payload, "order_id", "orderId"));
+      const order = await findOrder(ticket, first.intent, retry, str(dl.payload, "order_id", "orderId") ?? ticket.orderId);
       const { intent } = order
         ? await extractIntent(ticket.text, order.lines.map((l) => ({ lineId: l.lineId, name: l.name, parts: l.kit?.parts.map((p) => ({ partId: p.partId, name: p.name })) })), deps.llm)
         : first;

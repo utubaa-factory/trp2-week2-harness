@@ -87,4 +87,8 @@ export class FakeDeskWorld implements DeskWorld {
   async requestApproval(o: { channel: string; amountCents: number; summary: string; key: string }) {
     return this.once('requestApproval', o.key, o, () => `appr-${++this.approvalSeq}`);
   }
+
+  async post(channel: string, text: string, key: string) {
+    this.once("post", key, { channel, text }, () => undefined);
+  }
 }

@@ -1,8 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
+export type ToolSpec = { name: string; description?: string; inputSchema?: { properties?: Record<string, { type?: string; enum?: string[] }>; required?: string[] } };
+
 export interface WorldClient {
   call<T = unknown>(tool: string, args: Record<string, unknown>): Promise<T>;
+  /** The tools the world offers, with input schemas (MCP tools/list). */
+  tools?(): Promise<ToolSpec[]>;
 }
 
 export class WorldError extends Error {
@@ -69,12 +73,35 @@ export class McpWorldClient implements WorldClient {
       const m = text.match(/\b(429|5\d\d)\b/);
       throw new WorldError(`${tool}: ${text}`, { retriable: RETRIABLE_TEXT.test(text), status: m ? Number(m[1]) : undefined });
     }
-    if (res.structuredContent !== undefined) return res.structuredContent as T;
-    try {
-      return JSON.parse(text) as T;
-    } catch {
-      return text as T;
+    let out: unknown;
+    if (res.structuredContent !== undefined) out = res.structuredContent;
+    else {
+      try {
+        out = JSON.parse(text);
+      } catch {
+        out = text;
+      }
     }
+    // The world wraps answers as { ok, data, error }: ok:false is a failure even without isError.
+    const env = out as { ok?: unknown; error?: { code?: string; message?: string } } | undefined;
+    if (env && typeof env === "object" && env.ok === false) {
+      const code = env.error?.code ?? "error";
+      const msg = `${tool}: ${code}: ${env.error?.message ?? ""}`;
+      throw new WorldError(msg, { retriable: RETRIABLE_TEXT.test(code) || /rate_limit|unavailable|timeout|internal/.test(code) });
+    }
+    return out as T;
+  }
+
+  async tools(): Promise<ToolSpec[]> {
+    const c = await this.connect();
+    const all: ToolSpec[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await c.listTools(cursor ? { cursor } : undefined);
+      all.push(...(page.tools as ToolSpec[]));
+      cursor = page.nextCursor;
+    } while (cursor);
+    return all;
   }
 
   async close(): Promise<void> {

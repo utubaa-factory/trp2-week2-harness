@@ -11,6 +11,14 @@ export type FrontDoorDeps = {
   secret: string;
   /** Public facts for GET /status (no secrets, tokens, order ids or ticket content). */
   status?: () => Record<string, unknown>;
+  /** Run webhooks (approval.decided, refund.settled) for a product's live app. */
+  hooks?: {
+    /** The run's signing secrets for this product (webhook_secret, inbound_secret from its order's world block). */
+    secretsFor(productId: string): string[];
+    deliver(i: DeliverIn): Promise<import('./tools.ts').DeliverOut>;
+  };
+  /** The live app's health, for the release's public endpoints.health. */
+  appHealth?: (productId: string) => Promise<{ status: number; body: unknown }>;
   tools: FactoryTools;
   capture?: (rec: CaptureRecord) => void;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
@@ -58,6 +66,51 @@ export function createApp(deps: FrontDoorDeps): express.Express {
   app.disable('x-powered-by');
   app.get('/healthz', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  // The release's endpoints.health: Sim Hours probes the live app through here.
+  app.get('/apps/:productId/health', async (req, res) => {
+    const r = deps.appHealth ? await deps.appHealth(req.params.productId).catch(() => ({ status: 503, body: { ok: false } })) : { status: 503, body: { ok: false } };
+    res.status(r.status).set('cache-control', 'no-store').json(r.body);
+  });
+
+  // The release's webhook_url: Standard Webhooks signed with the run's webhook secret.
+  app.post('/hooks/:productId', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+    const pid = req.params.productId;
+    const secrets = deps.hooks?.secretsFor(pid) ?? [];
+    if (!deps.hooks || secrets.length === 0) {
+      res.status(404).json({ error: 'unknown product' });
+      return;
+    }
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const now = Math.floor(Date.now() / 1000);
+    const checks = secrets.map((s) => verifyRequest(s, req.headers, raw, now));
+    const check = checks.find((c) => c.ok) ?? checks[0]!;
+    if (!check.ok) {
+      deps.log?.('rejected webhook', { product_id: pid, reason: check.reason, headers: Object.keys(req.headers).sort() });
+      res.status(401).json({ error: 'unauthorized', reason: check.reason });
+      return;
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(raw.toString('utf8')) as Record<string, unknown>;
+    } catch {
+      res.status(400).json({ error: 'invalid json' });
+      return;
+    }
+    const kind = String(body.type ?? body.event ?? body.kind ?? 'unknown');
+    const payload = (body.data ?? body.payload ?? body) as unknown;
+    const id = String(req.header('webhook-id'));
+    deps.capture?.({ at: new Date().toISOString(), tool: `webhook:${kind}`, args: redact(body), ms: 0 });
+    try {
+      const out = await deps.hooks.deliver({ product_id: pid, request_id: `hook:${id}`, kind, payload } as DeliverIn);
+      deps.log?.('webhook delivered', { product_id: pid, kind, webhook_id: id, status: out.status });
+      res.status(200).json(out);
+    } catch (e) {
+      // Not stored by the channel, so the sender's retry with the same webhook-id is served again.
+      deps.log?.('webhook failed', { product_id: pid, kind, webhook_id: id, error: String(e) });
+      res.status(500).json({ error: 'app failed; retry' });
+    }
   });
 
   // Public pages for reviewers: static files only, no outside requests, never any secret or order data.

@@ -35,7 +35,7 @@ class FakeFactoryWorld implements WorldClient {
 const sup = new Supervisor(() => undefined);
 afterEach(() => sup.stopAll());
 
-function setup() {
+function setup(extra: { publicBaseUrl?: string; commitSha?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'runner-'));
   const db = openDb(join(dir, 'h.sqlite'));
   const store = new OrderStore(db);
@@ -48,8 +48,9 @@ function setup() {
     factoryWorld: () => world,
     app: { dir: join(import.meta.dirname, 'fixtures'), entry: 'tiny-app.mjs' },
     dirs: { versions: join(dir, 'versions'), state: join(dir, 'state'), records: dir },
-    release: { repoUrl: 'https://github.com/x/y', commitSha: 'abc1234' },
+    release: { repoUrl: 'https://github.com/x/y', commitSha: extra.commitSha ?? 'abc1234' },
     deliveryDeadlineMs: 120_000,
+    publicBaseUrl: extra.publicBaseUrl,
   });
   return { dir, store, registry, world, runner };
 }
@@ -144,4 +145,13 @@ test('an unreadable change order fails with a note and leaves the live version a
   await runner.run('chg-2');
   expect(store.status('chg-2')).toMatchObject({ state: 'failed', note: expect.stringMatching(/could not/i) });
   expect(registry.live(pid)?.version).toBe('1.0.0');
+});
+
+test('the release names the public webhook and health URLs, and drops a commit that is not a sha', async () => {
+  const { store, world, runner } = setup({ publicBaseUrl: 'https://door.example/', commitSha: 'unknown' });
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  const release = world.calls.find((c) => c.tool === 'mark_build_complete')!.args.release as Record<string, unknown>;
+  expect(release).toMatchObject({ webhook_url: `https://door.example/hooks/${pid}`, endpoints: { health: `https://door.example/apps/${pid}/health` } });
+  expect(release).not.toHaveProperty('commit_sha');
 });

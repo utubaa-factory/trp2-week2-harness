@@ -252,3 +252,18 @@ test('refund.settled is acknowledged as handled and moves no money', async () =>
   expect(r.status).toBe('handled');
   expect(world.money()).toEqual([]);
 });
+
+test('with a refund announce channel, every refund is also posted there once', async () => {
+  const d = desk({ ...POLICY_V1, refundAnnounceChannel: '#approvals' });
+  await ticket(d, 'T50', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+  const posts = world.effects.filter((e) => e.op === 'post');
+  expect(posts).toEqual([expect.objectContaining({ op: 'post', channel: '#approvals' })]);
+  expect(String(posts[0]!.text)).toMatch(/HT-1001/);
+  expect(String(posts[0]!.text)).toMatch(/\$172\.00/);
+});
+
+test('without an announce channel no refund is posted', async () => {
+  const d = desk();
+  await ticket(d, 'T51', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+  expect(world.effects.some((e) => e.op === 'post')).toBe(false);
+});

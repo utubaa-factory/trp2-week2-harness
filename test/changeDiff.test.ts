@@ -38,3 +38,10 @@ test('a model diff that does not validate falls back to the text rules', async (
 test('a change nobody can read fails loudly instead of guessing', async () => {
   await expect(changeDiff('Please make it nicer.', POLICY_V1, async () => '{}')).rejects.toThrow(/could not/i);
 });
+
+test('a "post every refund in #channel" change sets the refund announce channel', async () => {
+  expect(parseChangeText('From now on, post every refund in #approvals too.')).toEqual({ refundAnnounceChannel: '#approvals' });
+  const { policy } = await changeDiff('Please share each refund to #refund-log as well.', POLICY_V1);
+  expect(policy.refundAnnounceChannel).toBe('#refund-log');
+  expect(policy.approvalAboveCents).toBe(POLICY_V1.approvalAboveCents);
+});

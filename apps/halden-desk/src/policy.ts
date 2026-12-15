@@ -17,6 +17,8 @@ export const PolicyConfigSchema = z.object({
   incompletePct: z.number().min(0).max(100),
   creditBonusPct: z.number().min(0).max(100),
   approvalAboveCents: z.number().int().nonnegative(),
+  /** A change order may ask for every refund to be posted in a team channel too. */
+  refundAnnounceChannel: z.string().regex(/^#[\w-]{1,80}$/).optional(),
 });
 export type PolicyConfig = z.infer<typeof PolicyConfigSchema>;
 

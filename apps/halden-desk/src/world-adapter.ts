@@ -1,23 +1,25 @@
-import { WorldError, type WorldClient } from '@trp2/world';
+import { WorldError, type ToolSpec, type WorldClient } from '@trp2/world';
 import type { Cents } from './money.ts';
 import type { OrderLine } from './rules.ts';
 import type { DeskWorld, Order, Ticket, TicketStatus } from './port.ts';
 
 /*
- * DeskWorld over the Sim Hours world MCP tools (names from the brief's contract table).
- * PROVISIONAL: argument and answer shapes are best guesses until the contract-check captures
- * (packages/world/fixtures/SHAPES.md). Readers accept several spellings so one wrong guess
- * does not cost a delivery; writers send the brief's snake_case names.
+ * DeskWorld over the Sim Hours world MCP tools.
+ *
+ * Shapes are read from the world itself: each call names the tools that could do the job,
+ * the first one the world offers is used, and only the fields its input schema declares are
+ * sent (captured schemas: packages/world/fixtures/). A required field we cannot fill refuses
+ * the call before it is made. Money is integer minor units, as the world states.
  */
 
 type Obj = Record<string, unknown>;
+type Values = Record<string, unknown>;
 
 function pick(o: unknown, ...keys: string[]): unknown {
   if (!o || typeof o !== 'object') return undefined;
   for (const k of keys) {
-    const path = k.split('.');
     let v: unknown = o;
-    for (const p of path) v = v && typeof v === 'object' ? (v as Obj)[p] : undefined;
+    for (const p of k.split('.')) v = v && typeof v === 'object' ? (v as Obj)[p] : undefined;
     if (v !== undefined && v !== null && v !== '') return v;
   }
   return undefined;
@@ -33,26 +35,31 @@ function bool(o: unknown, ...keys: string[]): boolean {
   return v === true || v === 'true' || v === 'yes';
 }
 
-/** Money: keys containing "cents" are integer cents; any other money key is dollars. */
+/** Money: integers are minor units (the world's unit); decimals and "$12.50" strings are major units. */
 export function toCents(o: unknown, keys: string[]): Cents {
   for (const k of keys) {
     const v = pick(o, k);
     if (v === undefined) continue;
-    const n = typeof v === 'number' ? v : Number(String(v).replace(/[$,\s]/g, ''));
+    if (typeof v === 'number' && Number.isFinite(v)) return Number.isInteger(v) ? v : Math.round(v * 100);
+    const s = String(v).trim();
+    const n = Number(s.replace(/[$,\s]/g, ''));
     if (!Number.isFinite(n)) continue;
-    return k.includes('cents') ? Math.round(n) : Math.round(n * 100);
+    return s.includes('$') || s.includes('.') ? Math.round(n * 100) : Math.round(n);
   }
   return 0;
 }
 
-/** Unwrap { order: {...} } / { ticket: {...} } / { data: {...} } envelopes. */
+/** Unwrap the world's { ok, data } envelope and { order: {...} } style wrappers. */
 function unwrap(v: unknown, key: string): unknown {
-  return pick(v, key, 'data', 'result') ?? v;
+  const d = pick(v, 'data', 'result') ?? v;
+  return pick(d, key) ?? d;
 }
 
 function asArray(v: unknown, ...keys: string[]): unknown[] {
   if (Array.isArray(v)) return v;
-  const inner = pick(v, ...keys);
+  const d = pick(v, 'data', 'result') ?? v;
+  if (Array.isArray(d)) return d;
+  const inner = pick(d, ...keys);
   return Array.isArray(inner) ? inner : [];
 }
 
@@ -78,43 +85,104 @@ function normalizeLine(l: unknown): OrderLine {
   };
 }
 
+function emailOf(o: unknown): string | undefined {
+  const c = pick(o, 'customer');
+  if (typeof c === 'string' && c.includes('@')) return c;
+  return str(o, 'customer_email', 'email', 'customer.email', 'buyer_email', 'requester.email', 'requester_email', 'from');
+}
+
 export function normalizeOrder(raw: unknown): Order {
   const o = unwrap(raw, 'order');
   const dispute = pick(o, 'open_dispute', 'dispute', 'has_open_dispute');
   const disputeStatus = str(dispute, 'status');
+  const customerEmail = emailOf(o);
   return {
     orderId: str(o, 'order_id', 'orderId', 'order_number', 'number', 'id') ?? '',
     deliveredOn: (str(o, 'delivered_on', 'delivered_at', 'delivery_date', 'deliveredOn') ?? '').slice(0, 10),
     isGift: bool(o, 'is_gift', 'gift', 'isGift'),
     shippingFeeCents: toCents(o, ['shipping_fee_cents', 'shipping_cents', 'shipping_paid_cents', 'shipping_fee', 'shipping', 'shipping_paid']),
     openDispute: dispute === true || dispute === 'open' || disputeStatus === 'open',
-    customerEmail: str(o, 'customer_email', 'email', 'customer.email', 'buyer_email'),
+    ...(customerEmail ? { customerEmail } : {}),
     lines: asArray(pick(o, 'lines', 'items', 'line_items') ?? []).map(normalizeLine),
-  };
+  } as Order;
 }
 
 function notFound(e: unknown): boolean {
-  return e instanceof WorldError && !e.retriable && (e.status === 404 || /not found|no such|unknown order/i.test(e.message));
+  return e instanceof WorldError && !e.retriable && (e.status === 404 || /not[_ ]found|no[_ ]such|unknown[_ ]order/i.test(e.message));
 }
 
-const dollars = (c: Cents) => Math.round(c) / 100;
+/** Preferred status values, best first; the first one the world's enum allows is sent. */
+const STATUS_PREFS: Record<TicketStatus, string[]> = {
+  waiting_on_customer: ['waiting_on_customer', 'pending', 'open'],
+  with_person: ['with_person', 'escalated', 'assigned', 'open'],
+  solved: ['solved', 'closed'],
+};
 
 export class McpDeskWorld implements DeskWorld {
+  private specs?: Promise<Map<string, ToolSpec>>;
+
   constructor(private c: WorldClient) {}
 
+  private catalogue(): Promise<Map<string, ToolSpec>> {
+    this.specs ??= (this.c.tools ? this.c.tools() : Promise.resolve([] as ToolSpec[]))
+      .then((ts) => new Map(ts.map((t) => [t.name, t])))
+      .catch((e) => {
+        this.specs = undefined; // try again next call
+        throw e;
+      });
+    return this.specs;
+  }
+
+  /**
+   * Call the first of `names` the world offers with the fields its schema declares.
+   * `optional`: answer undefined when the world offers none of them.
+   */
+  private async invoke(names: string[], values: Values, o: { optional?: boolean; prefs?: Record<string, string[]> } = {}): Promise<unknown> {
+    const specs = await this.catalogue();
+    const name = specs.size ? names.find((n) => specs.has(n)) : names[0];
+    if (!name) {
+      if (o.optional) return undefined;
+      throw new WorldError(`the world offers none of ${names.join(', ')}`, { retriable: false });
+    }
+    const schema = specs.get(name)?.inputSchema;
+    const props = schema?.properties;
+    let args: Values;
+    if (!props) {
+      args = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined));
+    } else {
+      args = {};
+      for (const [p, def] of Object.entries(props)) {
+        let v = values[p];
+        if (v === undefined) continue;
+        if (def?.enum) {
+          const wanted = o.prefs?.[p] ?? [String(v)];
+          const hit = wanted.find((w) => def.enum!.includes(w));
+          if (!hit) continue;
+          v = hit;
+        }
+        if (def?.type === 'integer' && typeof v === 'number') v = Math.round(v);
+        args[p] = v;
+      }
+      const missing = (schema?.required ?? []).filter((r) => args[r] === undefined);
+      if (missing.length) throw new WorldError(`${name}: cannot fill required ${missing.join(', ')}`, { retriable: false });
+    }
+    return this.c.call(name, args);
+  }
+
   async getTicket(ticketId: string): Promise<Ticket> {
-    const t = unwrap(await this.c.call('helpdesk_get_ticket', { ticket_id: ticketId }), 'ticket');
+    const t = unwrap(await this.invoke(['helpdesk_get_ticket'], { ticket_id: ticketId }), 'ticket');
     const messages = asArray(pick(t, 'messages', 'comments') ?? []);
     const text =
-      str(t, 'body', 'description', 'text', 'message') ??
-      messages.map((m) => str(m, 'body', 'text', 'message') ?? '').filter(Boolean).join('\n\n');
-    const customerEmail = str(t, 'requester.email', 'customer.email', 'requester_email', 'customer_email', 'email', 'from');
-    return { ticketId: str(t, 'ticket_id', 'id') ?? ticketId, text, ...(customerEmail ? { customerEmail } : {}) };
+      str(t, 'text', 'body', 'description', 'message') ??
+      messages.map((m) => str(m, 'text', 'body', 'message') ?? '').filter(Boolean).join('\n\n');
+    const customerEmail = emailOf(t);
+    const orderId = str(t, 'order_id', 'orderId', 'order.id', 'order_number');
+    return { ticketId: str(t, 'ticket_id', 'id') ?? ticketId, text, ...(customerEmail ? { customerEmail } : {}), ...(orderId ? { orderId } : {}) };
   }
 
   async getOrder(orderNumber: string): Promise<Order | undefined> {
     try {
-      const o = normalizeOrder(await this.c.call('payments_get_order', { order_id: orderNumber }));
+      const o = normalizeOrder(await this.invoke(['payments_get_order', 'payments_get', 'orders_get'], { order_id: orderNumber }));
       return o.orderId ? o : undefined;
     } catch (e) {
       if (notFound(e)) return undefined;
@@ -123,68 +191,96 @@ export class McpDeskWorld implements DeskWorld {
   }
 
   async findOrdersByEmail(email: string): Promise<Order[]> {
-    const r = await this.c.call('payments_find_orders', { email });
-    return asArray(r, 'orders', 'results', 'data').map(normalizeOrder).filter((o) => o.orderId);
+    const r = await this.invoke(['payments_find_orders', 'payments_search', 'orders_search'], { email, customer_email: email, query: email }, { optional: true });
+    return asArray(r, 'orders', 'results').map(normalizeOrder).filter((o) => o.orderId);
   }
 
   async customerReturns(email: string, days: number): Promise<number> {
-    const r = await this.c.call('helpdesk_customer_returns', { email, days });
+    const r = await this.invoke(
+      ['helpdesk_customer_returns', 'payments_customer_returns'],
+      { email, customer_email: email, customer_id: email, days, window_days: days },
+      { optional: true },
+    );
+    if (r === undefined) return 0;
     if (typeof r === 'number') return r;
-    const n = pick(r, 'count', 'total', 'returns_count');
+    const d = pick(r, 'data') ?? r;
+    if (typeof d === 'number') return d;
+    const n = pick(d, 'count', 'total', 'returns_count', 'returns_last_90_days');
     if (typeof n === 'number') return n;
-    return asArray(r, 'returns', 'results').length;
+    return asArray(d, 'returns', 'results').length;
   }
 
   async reply(ticketId: string, text: string, key: string): Promise<void> {
-    await this.c.call('helpdesk_reply', { ticket_id: ticketId, body: text, idempotency_key: key });
+    await this.invoke(['helpdesk_reply'], { ticket_id: ticketId, text, body: text, message: text, idempotency_key: key });
   }
 
   async note(ticketId: string, text: string, key: string): Promise<void> {
-    await this.c.call('helpdesk_note', { ticket_id: ticketId, body: text, idempotency_key: key });
+    await this.invoke(['helpdesk_note', 'helpdesk_add_note', 'helpdesk_internal_note'], { ticket_id: ticketId, text, body: text, note: text, idempotency_key: key }, { optional: true });
   }
 
   async setStatus(ticketId: string, status: TicketStatus, key: string): Promise<void> {
-    await this.c.call('helpdesk_set_status', { ticket_id: ticketId, status, idempotency_key: key });
+    await this.invoke(['helpdesk_set_status'], { ticket_id: ticketId, status, idempotency_key: key }, { prefs: { status: STATUS_PREFS[status] } });
   }
 
-  async refund(o: { orderId: string; lineId: string; amountCents: Cents; key: string }): Promise<void> {
-    await this.c.call('payments_refund', { order_id: o.orderId, line_id: o.lineId, amount_cents: o.amountCents, amount: dollars(o.amountCents), idempotency_key: o.key });
-  }
-
-  async credit(o: { orderId: string; customerEmail?: string; amountCents: Cents; key: string }): Promise<void> {
-    await this.c.call('payments_credit', {
+  async refund(o: { orderId: string; lineId: string; amountCents: Cents; reason?: string; key: string }): Promise<void> {
+    await this.invoke(['payments_refund'], {
       order_id: o.orderId,
-      ...(o.customerEmail ? { email: o.customerEmail } : {}),
+      line_id: o.lineId,
+      amount: o.amountCents,
       amount_cents: o.amountCents,
-      amount: dollars(o.amountCents),
+      reason: o.reason ?? 'Refund under the returns policy',
       idempotency_key: o.key,
     });
   }
 
-  async replacement(o: { orderId: string; lineId: string; key: string }): Promise<boolean> {
+  async credit(o: { orderId: string; customerEmail?: string; amountCents: Cents; reason?: string; key: string }): Promise<void> {
+    await this.invoke(['payments_credit', 'payments_issue_credit', 'payments_store_credit'], {
+      order_id: o.orderId,
+      email: o.customerEmail,
+      customer_email: o.customerEmail,
+      amount: o.amountCents,
+      amount_cents: o.amountCents,
+      reason: o.reason ?? 'Store credit under the returns policy',
+      idempotency_key: o.key,
+    });
+  }
+
+  async replacement(o: { orderId: string; lineId: string; reason?: string; key: string }): Promise<boolean> {
     try {
-      const r = await this.c.call('payments_replacement', { order_id: o.orderId, line_id: o.lineId, idempotency_key: o.key });
-      const outOfStock = pick(r, 'ok') === false || /out.?of.?stock/i.test(JSON.stringify(r ?? ''));
-      return !outOfStock;
+      const r = await this.invoke(['payments_replacement', 'payments_replace'], { order_id: o.orderId, line_id: o.lineId, reason: o.reason ?? 'Replacement', idempotency_key: o.key });
+      return !(pick(r, 'ok') === false || /out.?of.?stock/i.test(JSON.stringify(r ?? '')));
     } catch (e) {
-      if (e instanceof WorldError && !e.retriable && /out.?of.?stock|unavailable item|no stock/i.test(e.message)) return false;
+      if (e instanceof WorldError && !e.retriable && /out.?of.?stock|no[_ ]stock|unavailable[_ ]item/i.test(e.message)) return false;
       throw e;
     }
   }
 
-  async label(o: { orderId: string; lineId: string; free: boolean; key: string }): Promise<void> {
-    await this.c.call('payments_label', { order_id: o.orderId, line_id: o.lineId, free: o.free, idempotency_key: o.key });
+  async label(o: { orderId: string; lineId: string; free: boolean; reason?: string; key: string }): Promise<void> {
+    await this.invoke(['payments_label', 'payments_return_label'], {
+      order_id: o.orderId,
+      line_id: o.lineId,
+      free: o.free,
+      prepaid: o.free,
+      reason: o.reason ?? 'Return label',
+      idempotency_key: o.key,
+    });
   }
 
-  async requestApproval(o: { channel: string; amountCents: Cents; summary: string; key: string }): Promise<string> {
-    const r = await this.c.call('teamchat_request_approval', {
+  async post(channel: string, text: string, key: string): Promise<void> {
+    await this.invoke(['teamchat_post', 'teamchat_send', 'teamchat_message'], { channel, text, message: text, body: text, idempotency_key: key });
+  }
+
+  async requestApproval(o: { channel: string; amountCents: Cents; summary: string; subject?: string; key: string }): Promise<string> {
+    const r = await this.invoke(['teamchat_request_approval'], {
       channel: o.channel,
+      subject: o.subject ?? o.summary.slice(0, 200),
+      amount: o.amountCents,
       amount_cents: o.amountCents,
-      amount: dollars(o.amountCents),
+      reason: o.summary,
       summary: o.summary,
       idempotency_key: o.key,
     });
-    const id = str(r, 'approval_id', 'approvalId', 'id', 'approval.id');
+    const id = str(r, 'data.approval_id', 'data.id', 'approval_id', 'approvalId', 'id', 'approval.id', 'data.approval.id');
     if (!id) throw new WorldError(`teamchat_request_approval returned no approval id: ${JSON.stringify(r).slice(0, 200)}`, { retriable: false });
     return id;
   }
