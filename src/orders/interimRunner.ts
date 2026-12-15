@@ -151,7 +151,7 @@ export class InterimRunner {
     const world = this.d.factoryWorld(o);
     this.d.store.setState(o.order_id, 'discovering', { stage: 'questions' });
     const view = await this.retry(() => world.call('view', {}));
-    appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), { at: new Date().toISOString(), order_id: o.order_id, view: JSON.stringify(view).slice(0, 40_000) });
+    appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.view.jsonl`), { at: new Date().toISOString(), order_id: o.order_id, view: JSON.stringify(view).slice(0, 40_000) });
     const personas = personasFrom(view);
     let asked = 0;
     for (const p of personas) {
