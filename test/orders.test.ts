@@ -69,3 +69,16 @@ test('the world block (with tokens) is kept for the runner but never in status',
   expect(s.get('ord-1')?.world?.factory_token).toBe('f');
   expect(JSON.stringify(s.status('ord-1'))).not.toContain('"f"');
 });
+
+test('the same order_id in a new run is a new order and a new product; the old one is kept aside', () => {
+  const s = store();
+  const first = s.submit(order);
+  s.setState('ord-1', 'live', { release: { product_id: first.out.product_id, version: '1.0.0', repo_url: 'https://r' } });
+  const again = s.submit({ ...order, run_id: 'run-2', request_text: 'second run' });
+  expect(again.created).toBe(true);
+  expect(again.out.product_id).not.toBe(first.out.product_id);
+  expect(s.get('ord-1')).toMatchObject({ run_id: 'run-2', state: 'queued', request_text: 'second run' });
+  expect(s.get('ord-1')?.release).toBeUndefined();
+  expect(s.get('ord-1@run-1')).toMatchObject({ run_id: 'run-1', state: 'live', product_id: first.out.product_id });
+  expect(s.submit({ ...order, run_id: 'run-2' }).created).toBe(false);
+});

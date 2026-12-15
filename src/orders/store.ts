@@ -15,8 +15,22 @@ export class OrderStore {
   constructor(private db: Db) {}
 
   submit(o: SubmitOrderIn): { created: boolean; out: SubmitOrderOut } {
-    const existing = this.db.prepare('SELECT out_json FROM orders WHERE order_id = ?').get(o.order_id) as { out_json: string } | undefined;
-    if (existing) return { created: false, out: JSON.parse(existing.out_json) as SubmitOrderOut };
+    const existing = this.db.prepare('SELECT out_json, run_id FROM orders WHERE order_id = ?').get(o.order_id) as { out_json: string; run_id: string | null } | undefined;
+    if (existing && o.run_id && existing.run_id && existing.run_id !== o.run_id) {
+      // Order ids are unique within a run only: a later run reusing one is a new order. Keep the old row aside.
+      const aside = `${o.order_id}@${existing.run_id}`;
+      this.db.exec('BEGIN');
+      try {
+        const cols = (this.db.prepare('PRAGMA table_info(orders)').all() as { name: string }[]).map((c) => c.name).filter((c) => c !== 'order_id');
+        this.db.prepare(`INSERT INTO orders (order_id, ${cols.join(', ')}) SELECT ?, ${cols.join(', ')} FROM orders WHERE order_id = ?`).run(aside, o.order_id);
+        this.db.prepare('UPDATE products SET first_order = ? WHERE first_order = ?').run(aside, o.order_id);
+        this.db.prepare('DELETE FROM orders WHERE order_id = ?').run(o.order_id);
+        this.db.exec('COMMIT');
+      } catch (e) {
+        this.db.exec('ROLLBACK');
+        throw e;
+      }
+    } else if (existing) return { created: false, out: JSON.parse(existing.out_json) as SubmitOrderOut };
 
     let out: SubmitOrderOut;
     let state: OrderState = 'queued';
@@ -29,7 +43,7 @@ export class OrderStore {
         : { accepted: false, product_id: productId, message: productId ? `unknown product_id ${productId}` : 'change order needs product_id' };
       if (!known) state = 'failed';
     } else {
-      productId = o.product_id ?? `${slug(o.client_name ?? 'product')}-${createHash('sha256').update(o.order_id).digest('hex').slice(0, 6)}`;
+      productId = o.product_id ?? `${slug(o.client_name ?? 'product')}-${createHash('sha256').update(o.run_id ? `${o.run_id}\u0000${o.order_id}` : o.order_id).digest('hex').slice(0, 6)}`;
       out = { accepted: true, product_id: productId, message: 'order accepted; discovery and build run in the background' };
     }
 
