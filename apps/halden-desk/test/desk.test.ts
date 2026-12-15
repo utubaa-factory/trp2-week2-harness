@@ -209,3 +209,46 @@ test('an unknown delivery kind is rejected without side effects', async () => {
   expect(r.status).toBe('rejected');
   expect(world.effects).toEqual([]);
 });
+
+test('a "not approved" decision never pays, whatever the wording', async () => {
+  for (const decision of ['not_approved', 'unapproved', 'denied', 'declined']) {
+    world = new FakeDeskWorld();
+    world.orders.set('HT-1002', order('HT-1002', { name: 'Two-person tent', paid: 42000, deliveredOn: '2026-11-28' }));
+    stateDir = mkdtempSync(join(tmpdir(), 'desk-'));
+    const d = desk();
+    await ticket(d, 'T2', 'Tent from order HT-1002 is unused, I want a refund.');
+    await d.handle({ request_id: `req-${decision}`, kind: 'approval.decided', virtual_now: NOW, payload: { event_id: `ev-${decision}`, approval_id: 'appr-1', decision } });
+    expect(world.money(), decision).toEqual([]);
+    expect(world.statuses.get('T2'), decision).toBe('with_person');
+  }
+});
+
+test('an approved boolean decision pays', async () => {
+  const d = desk();
+  await ticket(d, 'T2', 'Tent from order HT-1002 is unused, I want a refund.');
+  await d.handle({ request_id: 'req-b', kind: 'approval.decided', virtual_now: NOW, payload: { event_id: 'ev-b', approval_id: 'appr-1', approved: true } });
+  expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 41200 })]);
+});
+
+test('the order id in the ticket.created payload is used when the text has none', async () => {
+  const d = desk();
+  world.tickets.set('T9', { ticketId: 'T9', text: 'My rain jacket is unused, please refund it.', customerEmail: 'someone-else@example.com' });
+  const r = await d.handle({ request_id: 'req-t9', kind: 'ticket.created', virtual_now: NOW, payload: { ticket_id: 'T9', order_id: 'HT-1001' } });
+  expect(r.status).toBe('handled');
+  expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 17200 })]);
+});
+
+test('an empty payload order id falls back to the text and email', async () => {
+  const d = desk();
+  world.tickets.set('T10', { ticketId: 'T10', text: 'Hi, I need help with a return.' });
+  const r = await d.handle({ request_id: 'req-t10', kind: 'ticket.created', virtual_now: NOW, payload: { ticket_id: 'T10', order_id: '' } });
+  expect(r.summary).toMatch(/R9/);
+  expect(world.money()).toEqual([]);
+});
+
+test('refund.settled is acknowledged as handled and moves no money', async () => {
+  const d = desk();
+  const r = await d.handle({ request_id: 'req-s', kind: 'refund.settled', virtual_now: NOW, payload: { event_id: 'ev-s', refund_id: 'rf-1', order_id: 'HT-1001' } });
+  expect(r.status).toBe('handled');
+  expect(world.money()).toEqual([]);
+});

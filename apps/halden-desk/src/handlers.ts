@@ -30,6 +30,18 @@ function str(o: unknown, ...keys: string[]): string | undefined {
   return undefined;
 }
 
+/**
+ * An approval decision is a yes only when it says so plainly. Anything negated or unclear
+ * ("not_approved", "unapproved", "denied", "") is a no: money never moves on a doubt.
+ */
+function isApproved(payload: unknown, text: string): boolean {
+  const b = (payload as Record<string, unknown> | undefined)?.approved;
+  if (typeof b === "boolean") return b;
+  const t = text.trim().toLowerCase();
+  if (!t || /\b(not|no|non)\b|not[_-]|^un|reject|den(y|ied)|declin|refus|cancel/.test(t)) return false;
+  return /^(approved?|accepted?|yes|granted|ok)$/.test(t);
+}
+
 /** Word-boundary match of a name inside free text ("pan" must not match "panel"). */
 function mentions(text: string, name: string): boolean {
   const words = name.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
@@ -53,7 +65,12 @@ export function createDesk(deps: DeskDeps): Desk {
     }
   }
 
-  async function findOrder(ticket: Ticket, intent: Intent, retry: <T>(f: () => Promise<T>) => Promise<T>): Promise<Order | undefined> {
+  async function findOrder(ticket: Ticket, intent: Intent, retry: <T>(f: () => Promise<T>) => Promise<T>, payloadOrderId?: string): Promise<Order | undefined> {
+    // R9: the order id the help desk attached to the ticket counts as the customer giving it.
+    if (payloadOrderId) {
+      const o = await retry(() => world.getOrder(payloadOrderId));
+      if (o) return o;
+    }
     if (intent.orderNumber) {
       const o = await retry(() => world.getOrder(intent.orderNumber!));
       if (o) return o;
@@ -167,7 +184,7 @@ export function createDesk(deps: DeskDeps): Desk {
 
       const ticket = await retry(() => world.getTicket(ticketId));
       const first = await extractIntent(ticket.text); // keywords only: order lookup needs no model
-      const order = await findOrder(ticket, first.intent, retry);
+      const order = await findOrder(ticket, first.intent, retry, str(dl.payload, "order_id", "orderId"));
       const { intent } = order
         ? await extractIntent(ticket.text, order.lines.map((l) => ({ lineId: l.lineId, name: l.name, parts: l.kit?.parts.map((p) => ({ partId: p.partId, name: p.name })) })), deps.llm)
         : first;
@@ -196,7 +213,8 @@ export function createDesk(deps: DeskDeps): Desk {
   async function onApproval(dl: Delivery, retry: <T>(f: () => Promise<T>) => Promise<T>): Promise<DeskResult> {
     const eventId = str(dl.payload, 'event_id', 'eventId');
     const approvalId = str(dl.payload, 'approval_id', 'approvalId', 'id');
-    const decisionText = (str(dl.payload, 'decision', 'status', 'outcome') ?? '').toLowerCase();
+    const decisionText = (str(dl.payload, "decision", "status", "outcome") ?? "").toLowerCase();
+    const approved = isApproved(dl.payload, decisionText);
     if (!approvalId) return { status: 'rejected', summary: 'approval.decided without an approval id' };
     return serial(`a:${approvalId}`, async () => {
       if (eventId) {
@@ -207,7 +225,7 @@ export function createDesk(deps: DeskDeps): Desk {
       if (!p) return { status: 'rejected', summary: `unknown approval ${approvalId}` };
       const k = (action: string) => `${p.ticketId}:${p.lineId}:${action}`;
       let result: DeskResult;
-      if (/approv|accept|yes/.test(decisionText) && (p.decision.kind === 'refund' || p.decision.kind === 'credit')) {
+      if (approved && (p.decision.kind === 'refund' || p.decision.kind === 'credit')) {
         await pay(p.ticketId, p.orderId, p.lineId, p.customerEmail, p.decision, retry);
         result = { status: 'handled', summary: `approved: ${p.decision.kind} of ${fmt(p.decision.amountCents)}` };
       } else {
@@ -227,7 +245,11 @@ export function createDesk(deps: DeskDeps): Desk {
       const deadlineAt = Date.now() + deps.deadlineMs;
       const retry = <T>(f: () => Promise<T>) => withRetry(f, { deadlineAt });
       if (dl.kind === 'ticket.created') return onTicket(dl, retry);
-      if (dl.kind === 'approval.decided') return onApproval(dl, retry);
+      if (dl.kind === "approval.decided") return onApproval(dl, retry);
+      if (dl.kind === "refund.settled") {
+        // Settlement confirms money the desk already moved; nothing to do but acknowledge it.
+        return { status: "handled", summary: `refund settled: ${str(dl.payload, "refund_id", "refundId", "id") ?? "unknown refund"}` };
+      }
       return { status: 'rejected', summary: `this app does not handle ${dl.kind}` };
     },
   };

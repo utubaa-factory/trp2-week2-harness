@@ -43,3 +43,47 @@ export function verifySignature(
   const expected = createHmac('sha256', secret).update(`${tRaw}.`).update(rawBody).digest('hex');
   return safeEqual(expected, mac.toLowerCase()) ? { ok: true } : { ok: false, reason: 'bad_mac' };
 }
+
+export type RequestHeaders = Record<string, string | string[] | undefined>;
+export type VerifyResult = { ok: true; scheme: 'simhours' | 'standard-webhooks' } | { ok: false; reason: Exclude<SignatureResult, { ok: true }>['reason'] };
+
+const one = (h: RequestHeaders, k: string): string | undefined => {
+  const v = h[k];
+  return Array.isArray(v) ? v[0] : v;
+};
+
+/** The HMAC key of a Standard Webhooks secret: "whsec_<base64>" decodes; any other secret is used as UTF-8. */
+function stdKey(secret: string): Buffer {
+  return secret.startsWith('whsec_') ? Buffer.from(secret.slice(6), 'base64') : Buffer.from(secret, 'utf8');
+}
+
+/**
+ * Accepts either signing scheme, because the brief and the registration answer describe different ones:
+ * - Factory brief: Authorization Bearer + X-SimHours-Signature (verifySignature above);
+ * - Standard Webhooks: webhook-id, webhook-timestamp, webhook-signature "v1,<base64>" (space-separated list),
+ *   HMAC-SHA256 over "<id>.<timestamp>.<raw body>". A bearer, if sent, must still match.
+ * Header names are lower-case (Node's IncomingMessage.headers).
+ */
+export function verifyRequest(secret: string, headers: RequestHeaders, rawBody: Buffer, nowSec: number): VerifyResult {
+  const auth = one(headers, 'authorization');
+  const simSig = one(headers, 'x-simhours-signature');
+  if (simSig) {
+    const r = verifySignature(secret, auth, simSig, rawBody, nowSec);
+    return r.ok ? { ok: true, scheme: 'simhours' } : r;
+  }
+
+  const id = one(headers, 'webhook-id');
+  const ts = one(headers, 'webhook-timestamp');
+  const sigs = one(headers, 'webhook-signature');
+  if (!id || !ts || !sigs) return { ok: false, reason: 'missing' };
+  if (auth !== undefined && !safeEqual(auth, `Bearer ${secret}`)) return { ok: false, reason: 'bad_bearer' };
+  if (!/^\d+$/.test(ts)) return { ok: false, reason: 'bad_format' };
+  if (Math.abs(nowSec - Number(ts)) > MAX_SKEW_SEC) return { ok: false, reason: 'stale' };
+
+  const expected = createHmac('sha256', stdKey(secret)).update(`${id}.${ts}.`).update(rawBody).digest('base64');
+  const candidates = sigs.split(' ').map((s) => s.trim()).filter(Boolean);
+  if (!candidates.some((c) => c.startsWith('v1,'))) return { ok: false, reason: 'bad_format' };
+  return candidates.some((c) => c.startsWith('v1,') && safeEqual(c.slice(3), expected))
+    ? { ok: true, scheme: 'standard-webhooks' }
+    : { ok: false, reason: 'bad_mac' };
+}

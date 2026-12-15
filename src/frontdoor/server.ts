@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { verifySignature } from './signature.ts';
+import { verifyRequest } from './signature.ts';
 import { DeliverIn, OrderStatusIn, SubmitOrderIn, redact, type CaptureRecord, type FactoryTools } from './tools.ts';
 
 const PUBLIC_DIR = join(import.meta.dirname, 'public');
@@ -80,15 +80,10 @@ export function createApp(deps: FrontDoorDeps): express.Express {
   // The MAC covers the exact bytes Sim Hours sent, so read them raw and parse JSON ourselves.
   app.post('/mcp', express.raw({ type: '*/*', limit: '2mb' }), async (req, res) => {
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    const check = verifySignature(
-      deps.secret,
-      req.header('authorization'),
-      req.header('x-simhours-signature'),
-      raw,
-      Math.floor(Date.now() / 1000),
-    );
+    const check = verifyRequest(deps.secret, req.headers, raw, Math.floor(Date.now() / 1000));
     if (!check.ok) {
-      deps.log?.('rejected call', { reason: check.reason });
+      // Header names only (never values), so a scheme mismatch is visible without leaking a secret.
+      deps.log?.('rejected call', { reason: check.reason, headers: Object.keys(req.headers).sort() });
       res.status(401).json({ error: 'unauthorized', reason: check.reason });
       return;
     }
