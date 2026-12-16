@@ -36,17 +36,27 @@ Fields:
 
 /** Deterministic fallback used when the model is unavailable, over budget, or returns junk. */
 export function keywordIntent(text: string): Intent {
-  const t = text.toLowerCase();
+  const t = text.toLowerCase().replace(/[’‘]/g, "'");
   const has = (re: RegExp) => re.test(t);
-  const DAMAGE = /(arrived|came|delivered|showed up|in the box)[^.]{0,30}\b(bent|broken|cracked|crushed|dented|damaged|torn|ripped|smashed|shattered|scratched|unusable)\b|broken on arrival|\bdamaged\b|crushed box/;
-  const DEFECT = /defect|stopped working|leak|faulty|broke after|doesn'?t work|won'?t (turn on|work|zip|inflate|light)|\b(a |got a |has a )?hole\b|\b(tore|torn|ripped|split|snapped|came apart|fell apart|frayed|delaminat|peeling|cracked)\b|zip(per)? (broke|broken|failed|stuck)|seam (split|came|opened)/;
-  const reason: Intent['reason'] = has(DAMAGE)
+  // A negated word is not a claim: "not damaged", "isn't defective", "nothing is broken", "never used it".
+  const NEG = /\b(not|no|isn'?t|wasn'?t|aren'?t|weren'?t|never|nothing( is| was)?|haven'?t|hasn'?t|didn'?t|did not|have not|has not|without)\b(\s+(been|ever|even|really|at all|a|any|it|them|is|was))*\s+/g;
+  const stripNegated = (s: string, words: string) => s.replace(new RegExp(`${NEG.source}(${words})\\w*( (it|them|outside|once))?`, 'g'), ' ');
+  const CLAIM = 'damaged|defective|broken|faulty|cracked|torn|ripped|bent|used|worn|wore|opened|washed';
+  const tc = stripNegated(t, CLAIM);
+  const hasC = (re: RegExp) => re.test(tc);
+  // Damage on arrival: delivery words next to damage words ("came back from my trip" is not delivery).
+  const DAMAGE = /\b(arrived|delivered|showed up|out of the box|in the box|in the package|came (?!back)\w*)\b[^.]{0,30}\b(bent|broken|cracked|crushed|dented|damaged|torn|ripped|smashed|shattered|scratched|unusable)\b|broken on arrival|damaged (in|during) (transit|shipping|delivery)|crushed (box|package)/;
+  // Defects: the item failing, not the customer breaking it or a figure of speech.
+  const DEFECT = /defect|faulty|stopped working|leak(s|ed|ing)?\b|broke (after|on|within|when i)|(it|this|the \w+|zip|zipper|light|lamp|stove|pump) (doesn'?t|does not|won'?t|wouldn'?t|will not) (work|turn on|zip|inflate|light|close)(?! (for|with|on) (me|us|my|our|him|her|them))|\bgot a (small |big |tiny )?hole|(has|have|with|developed|there'?s|there is) a (small |big |tiny )?hole in|holes? (in|on) (the|my|it)|\b(tore|came apart|fell apart|frayed|delaminat\w*|peeling|unravel\w*)\b|\b(seam|sole|stitching|fabric|strap|buckle|zip|zipper)s?\b[^.]{0,20}\b(split|ripped|tore|torn|snapped|broke|broken|failed|cracked|came)\b|\bsplit (along|open|at|apart|down)\b|(zip|zipper) (broke|broken|failed|stuck)|cracked after/;
+  const reason: Intent['reason'] = hasC(DAMAGE)
     ? 'damaged_on_arrival'
-    : has(/wrong item|wrong size sent|not what i ordered|sent the wrong/)
+    : has(/wrong item|wrong size sent|not what i ordered|sent the wrong|sent me the wrong/)
       ? 'wrong_item'
-      : has(DEFECT)
+      : hasC(DEFECT)
         ? 'defective'
         : 'unwanted';
+  // Use: any phrase of use wins over any phrase of non-use; silence about use is not use.
+  const USED = /\b(wore|worn|used|been using|using it|washed|slept in|took (it|them) (on|out|camping|hiking)|(took|cut|removed|ripped) (the )?tags? off|(after|on) (a|my|one|two|three|several|a few|\d+) (short |long |few )?(hike|walk|trip|run|use|wash|camp|night|day)s?|a (few|couple of) times|for (a|two|three|several) (week|month|day)s?)\b/;
   const orderNumber = text.match(/\b([A-Z]{1,4}-?\d{3,})\b/)?.[1];
   const email = text.match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0];
   return {
@@ -54,7 +64,7 @@ export function keywordIntent(text: string): Intent {
     ...(email ? { email } : {}),
     reason,
     // Used only when the customer says so: silence is not use (attempt 1: a wrong-size gift was declined as used).
-    unused: has(/unused|unworn|tags[^.]{0,15}\bon\b|unopened|never (been )?(used|worn|opened)|brand new|still in (its|the) (bag|box|packaging)/) || !has(/\b(wore|worn (it|them|once|twice)|used (it|them)|been using|have used|after (a|my|two|three|several|\d+) (hike|walk|trip|run|use|wash|camp)|on (a|my|two|three|several) (hike|walk|trip)s?|washed|a few times|for (a|two|three|several) (week|month)s?)\b/),
+    unused: !hasC(USED),
     missingParts: has(/missing|without the|lost the/),
     wants: has(/store credit|credit/) ? 'credit' : has(/exchange|swap/) ? 'exchange' : has(/refund|money back|cash back/) ? 'refund' : 'unspecified',
     flags: {

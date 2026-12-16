@@ -84,3 +84,45 @@ describe('keywordIntent on Halden attempt-1 tickets', () => {
     expect(keywordIntent('Rain jacket from HO-101 is too big. The tags are still on.').unused).toBe(true);
   });
 });
+
+describe('keywordIntent does not move money on everyday wording (review findings 1-2)', () => {
+  const reason = (s: string) => keywordIntent(s).reason;
+  const unused = (s: string) => keywordIntent(s).unused;
+  it('negated damage or defect is not damage or defect', () => {
+    expect(reason("It's not damaged, I just don't like the colour. HO-1")).toBe('unwanted');
+    expect(reason("It's not defective, just too small. HO-1")).toBe('unwanted');
+    expect(reason('Nothing is broken, I changed my mind. HO-1')).toBe('unwanted');
+  });
+  it('figures of speech and the customer\'s own doing are not defects', () => {
+    expect(reason('I feel ripped off by the price. HO-1')).toBe('unwanted');
+    expect(reason('The size doesn\'t work for me. HO-1')).toBe('unwanted');
+    expect(reason('We split the cost, my friend wants to return it. HO-1')).toBe('unwanted');
+    expect(reason('I snapped the pole when I fell. HO-1')).toBe('unwanted');
+    expect(reason('The tent has a hole for the pole, is that normal? HO-1')).toBe('unwanted');
+  });
+  it('"came back from my trip" is not damage on arrival', () => {
+    expect(reason('It came back from my trip with a ripped seam. HO-1')).not.toBe('damaged_on_arrival');
+  });
+  it('real damage and defects still read as such', () => {
+    expect(reason('The tent stakes from HO-127 arrived bent, half of them are unusable.')).toBe('damaged_on_arrival');
+    expect(reason('My headlamp (order HO-104) arrived with the lens cracked.')).toBe('damaged_on_arrival');
+    expect(reason('The clearance wool socks from HO-130 got a hole on the first short walk.')).toBe('defective');
+    expect(reason('The sole of my approach shoes (HO-115) split along the side after normal hiking.')).toBe('defective');
+    expect(reason('The camp stove from HO-108 leaked fuel and flared up.')).toBe('defective');
+    expect(reason('The zipper broke on the second day. HO-1')).toBe('defective');
+    expect(reason('The headlamp stopped working after a week. HO-1')).toBe('defective');
+  });
+  it('a used phrase always wins over an unused one', () => {
+    expect(unused('Took the tags off on Monday, wore it on two hikes. HO-1')).toBe(false);
+    expect(unused('Used it after one hike and it is not for me. HO-1')).toBe(false);
+    expect(unused('I have used it twice. HO-1')).toBe(false);
+    expect(unused('Worn a couple of times, changed my mind. HO-1')).toBe(false);
+    expect(unused('Slept in it once, too warm. HO-1')).toBe(false);
+  });
+  it('negated use is not use', () => {
+    expect(unused('Never used it, still in the box. HO-1')).toBe(true);
+    expect(unused("I haven't worn them, wrong size. HO-1")).toBe(true);
+    expect(unused('Never worn outside. HO-103')).toBe(true);
+    expect(unused('Never used, still in its bag. HO-102')).toBe(true);
+  });
+});
