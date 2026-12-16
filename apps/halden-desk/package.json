@@ -1,0 +1,1 @@
+{ "name": "@trp2/halden-desk", "version": "0.1.0", "private": true, "type": "module", "dependencies": { "@trp2/world": "0.1.0" } }
