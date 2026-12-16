@@ -126,15 +126,24 @@ export function createDesk(deps: DeskDeps): Desk {
       case 'refund':
       case 'credit': {
         if (d.needsApproval) {
-          const approvalId = await retry(() =>
-            world.requestApproval({
+          let approvalId: string;
+          try {
+            approvalId = await retry(() =>
+              world.requestApproval({
               channel: APPROVAL_CHANNEL,
               amountCents: d.amountCents,
               subject: ticketId,
               summary: `Ticket ${ticketId}, order ${order.orderId}: ${d.kind} of ${fmt(d.amountCents)} under ${d.rules.join(', ')}.`,
               key: k('approval'),
-            }),
-          );
+              }),
+            );
+          } catch (e) {
+            if (!(e instanceof WorldError) || e.retriable) throw e;
+            // The approval could not be asked for: move no money, and put the ticket with a person.
+            await retry(() => world.note(ticketId, `Could not request approval in ${APPROVAL_CHANNEL} (${e.message}): ${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(", ")}) needs a person. No money moved.`, k("note-approval-failed")));
+            await retry(() => world.setStatus(ticketId, "with_person", k("status-with_person")));
+            return { status: "handled", summary: `approval request refused (${e.message}); handed to a person, no money moved` };
+          }
           state.savePending({ approvalId, ticketId, orderId: order.orderId, lineId, customerEmail: order.customerEmail, decision: d });
           await retry(() =>
             world.note(ticketId, `Waiting for approval ${approvalId} in ${APPROVAL_CHANNEL}: ${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(', ')}).`, k('note-approval')),

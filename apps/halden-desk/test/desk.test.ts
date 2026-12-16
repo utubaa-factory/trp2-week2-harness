@@ -293,3 +293,14 @@ test('a failed refund announcement does not stop the reply or the status', async
   expect(world.statuses.get('T70')).toBe('solved');
   expect(world.effects.some((e) => e.op === 'reply')).toBe(true);
 });
+
+test('an approval the world refuses moves no money and hands the ticket to a person', async () => {
+  const d = desk();
+  world.requestApproval = async () => {
+    throw new WorldError('teamchat_request_approval: channel_unknown', { retriable: false });
+  };
+  const r = await ticket(d, 'T80', 'Tent from order HT-1002 is unused, I want a refund.');
+  expect(r.status).toBe('handled');
+  expect(world.money()).toEqual([]);
+  expect(world.statuses.get('T80')).toBe('with_person');
+});
