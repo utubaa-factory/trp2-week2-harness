@@ -2,9 +2,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Decision } from './rules.ts';
+import type { Order } from './port.ts';
 
 export type DeskResult = { status: 'handled' | 'deferred' | 'rejected'; summary: string };
 export type PendingApproval = { approvalId: string; ticketId: string; orderId: string; lineId: string; customerEmail?: string; decision: Decision };
+/** What the desk decided for a ticket, saved before the first world write so a re-delivery repeats it. */
+export type TicketPlan = { order: Order; lineId: string; decision: Decision };
 
 /**
  * Desk state in one SQLite file shared by every version of the product, so an approval
@@ -23,6 +26,7 @@ export class DeskState {
       CREATE TABLE IF NOT EXISTS pending_approvals (approval_id TEXT PRIMARY KEY, pending_json TEXT NOT NULL, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS seen_events (event_id TEXT PRIMARY KEY, result_json TEXT NOT NULL, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS approval_results (approval_id TEXT PRIMARY KEY, result_json TEXT NOT NULL, at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS ticket_plans (ticket_id TEXT PRIMARY KEY, plan_json TEXT NOT NULL, at TEXT NOT NULL);
     `);
   }
 
@@ -42,6 +46,12 @@ export class DeskState {
   }
   saveTicketOutcome(ticketId: string, r: DeskResult) {
     this.put('INSERT OR IGNORE INTO ticket_outcomes VALUES (?, ?, ?)', ticketId, r);
+  }
+  ticketPlan(ticketId: string) {
+    return this.get<TicketPlan>('SELECT plan_json AS j FROM ticket_plans WHERE ticket_id = ?', ticketId);
+  }
+  saveTicketPlan(ticketId: string, p: TicketPlan) {
+    this.put('INSERT OR IGNORE INTO ticket_plans VALUES (?, ?, ?)', ticketId, p);
   }
   pending(approvalId: string) {
     return this.get<PendingApproval>('SELECT pending_json AS j FROM pending_approvals WHERE approval_id = ?', approvalId);

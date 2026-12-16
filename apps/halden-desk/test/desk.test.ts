@@ -407,3 +407,33 @@ describe('approval decisions: the first is final and the world has the last word
     expect(world.money()).toHaveLength(1);
   });
 });
+
+describe('a re-delivered ticket replays the saved decision (review finding 5)', () => {
+  const shortDesk = (policy: PolicyConfig = POLICY_V1) =>
+    createDesk({ world, policy, state: new DeskState(join(stateDir, 'desk.sqlite')), deadlineMs: 200 });
+  const JACKET = 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.';
+
+  test('refund moved, reply failed: the re-delivery sends the same amount, not $0', async () => {
+    world.failNext('reply', 1_000);
+    await expect(ticket(shortDesk(), 'T1', JACKET)).rejects.toThrow();
+    expect(world.money()).toHaveLength(1);
+    world.failNext('reply', 0);
+    const r = await ticket(desk(), 'T1', JACKET);
+    expect(r.status).toBe('handled');
+    expect(r.summary).toMatch(/\$172\.00/);
+    expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 17200 })]);
+    const reply = world.effects.find((e) => e.op === 'reply')!;
+    expect(reply.text).toMatch(/\$172\.00/);
+    expect(world.statuses.get('T1')).toBe('solved');
+  });
+
+  test('a re-delivery after the return window closed keeps the first decision', async () => {
+    world.failNext('reply', 1_000);
+    // Delivered 2026-12-01: day 30 is 2026-12-31 (inside); 2027-01-05 would be outside.
+    await expect(ticket(shortDesk(), 'T1', JACKET, undefined, '2026-12-31T10:00:00Z')).rejects.toThrow();
+    world.failNext('reply', 0);
+    const r = await ticket(desk(), 'T1', JACKET, undefined, '2027-01-05T10:00:00Z');
+    expect(r.summary).toMatch(/refund of \$172\.00/);
+    expect(world.money()).toHaveLength(1);
+  });
+});

@@ -204,6 +204,14 @@ export function createDesk(deps: DeskDeps): Desk {
     return serial(`t:${ticketId}`, async () => {
       const done = state.ticketOutcome(ticketId);
       if (done) return done;
+      // Decided before but not finished (a world write failed): repeat the same decision with the same keys,
+      // never re-decide from an order our own refund has already changed or a later clock.
+      const plan = state.ticketPlan(ticketId);
+      if (plan) {
+        const again = await execute(ticketId, plan.order, plan.lineId, plan.decision, retry);
+        state.saveTicketOutcome(ticketId, again);
+        return again;
+      }
 
       const ticket = await retry(() => world.getTicket(ticketId));
       if (!ticket.text.trim()) {
@@ -239,7 +247,9 @@ export function createDesk(deps: DeskDeps): Desk {
         customerReturnsLast90: returns,
       };
       const decision = decide(facts, policy, dl.virtual_now ?? new Date().toISOString());
-      const result = await execute(ticketId, order ?? ({ orderId: 'none', lines: [] } as unknown as Order), pick.lineId ?? 'all', decision, retry);
+      const chosen = { order: order ?? ({ orderId: 'none', lines: [] } as unknown as Order), lineId: pick.lineId ?? 'all', decision };
+      state.saveTicketPlan(ticketId, chosen);
+      const result = await execute(ticketId, chosen.order, chosen.lineId, chosen.decision, retry);
       state.saveTicketOutcome(ticketId, result);
       return result;
     });
