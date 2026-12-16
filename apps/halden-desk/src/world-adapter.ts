@@ -93,7 +93,11 @@ function emailOf(o: unknown): string | undefined {
 
 export function normalizeOrder(raw: unknown): Order {
   const o = unwrap(raw, 'order');
-  const dispute = pick(o, 'open_dispute', 'dispute', 'has_open_dispute');
+  const dispute = pick(o, 'open_dispute', 'dispute_open', 'dispute', 'has_open_dispute');
+  const cust = pick(o, 'customer_id', 'customer.id', 'customer');
+  const customerId = typeof cust === 'string' && !cust.includes('@') ? cust : undefined;
+  const rawLines = pick(o, 'lines', 'items', 'line_items');
+  const lines = rawLines && typeof rawLines === 'object' && !Array.isArray(rawLines) ? Object.values(rawLines) : asArray(rawLines ?? []);
   const disputeStatus = str(dispute, 'status');
   const customerEmail = emailOf(o);
   return {
@@ -103,7 +107,8 @@ export function normalizeOrder(raw: unknown): Order {
     shippingFeeCents: toCents(o, ['shipping_fee_cents', 'shipping_cents', 'shipping_paid_cents', 'shipping_fee', 'shipping', 'shipping_paid']),
     openDispute: dispute === true || dispute === 'open' || disputeStatus === 'open',
     ...(customerEmail ? { customerEmail } : {}),
-    lines: asArray(pick(o, 'lines', 'items', 'line_items') ?? []).map(normalizeLine),
+    ...(customerId ? { customerId } : {}),
+    lines: lines.map(normalizeLine),
   } as Order;
 }
 
@@ -195,17 +200,18 @@ export class McpDeskWorld implements DeskWorld {
     return asArray(r, 'orders', 'results').map(normalizeOrder).filter((o) => o.orderId);
   }
 
-  async customerReturns(email: string, days: number): Promise<number> {
+  async customerReturns(who: string, days: number): Promise<number> {
+    const isEmail = who.includes('@');
     const r = await this.invoke(
       ['helpdesk_customer_returns', 'payments_customer_returns'],
-      { email, customer_email: email, customer_id: email, days, window_days: days },
+      { customer: who, customer_id: who, ...(isEmail ? { email: who, customer_email: who } : {}), days, window_days: days },
       { optional: true },
     );
     if (r === undefined) return 0;
     if (typeof r === 'number') return r;
     const d = pick(r, 'data') ?? r;
     if (typeof d === 'number') return d;
-    const n = pick(d, 'count', 'total', 'returns_count', 'returns_last_90_days');
+    const n = pick(d, 'count', 'total', 'returns_count', 'returns_last_90_days', 'returns', 'returns_90d', 'n');
     if (typeof n === 'number') return n;
     return asArray(d, 'returns', 'results').length;
   }

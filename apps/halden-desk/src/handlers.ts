@@ -1,4 +1,4 @@
-import { withRetry, type LlmFn } from '@trp2/world';
+import { WorldError, withRetry, type LlmFn } from '@trp2/world';
 import { decide, type Decision, type Facts } from './rules.ts';
 import { extractIntent, type Intent } from './intent.ts';
 import { replies } from './replies.ts';
@@ -195,7 +195,9 @@ export function createDesk(deps: DeskDeps): Desk {
         ? await extractIntent(ticket.text, order.lines.map((l) => ({ lineId: l.lineId, name: l.name, parts: l.kit?.parts.map((p) => ({ partId: p.partId, name: p.name })) })), deps.llm)
         : first;
       const pick = order ? pickLine(order, intent, ticket.text) : {};
-      const returns = order?.customerEmail ? await retry(() => world.customerReturns(order.customerEmail!, 90)) : 0;
+      const who = order?.customerId ?? order?.customerEmail;
+      // A returns count the world will not give (bad input, not an outage) must not fail the ticket.
+      const returns = who ? await retry(() => world.customerReturns(who, 90)).catch((e: unknown) => { if (e instanceof WorldError && e.retriable) throw e; return 0; }) : 0;
 
       const facts: Facts = {
         identified: !!order,

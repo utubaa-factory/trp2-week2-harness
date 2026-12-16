@@ -4,7 +4,7 @@ import type { Facts } from './rules.ts';
 /** A help-desk ticket as the desk needs it. */
 export type Ticket = { ticketId: string; text: string; customerEmail?: string; orderId?: string };
 
-export type Order = NonNullable<Facts['order']> & { customerEmail?: string };
+export type Order = NonNullable<Facts['order']> & { customerEmail?: string; customerId?: string };
 
 export type TicketStatus = 'waiting_on_customer' | 'with_person' | 'solved';
 

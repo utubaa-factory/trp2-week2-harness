@@ -136,3 +136,21 @@ describe('McpDeskWorld against the captured schemas', () => {
   });
 });
 
+
+describe('Halden answers (captured from the ranked run)', () => {
+  const HO_131 = { order: { id: 'HO-131', customer: 'cust-131', email: 'dee.hale@example.com', delivered_on: '2026-12-08', gift: false, dispute_open: false, lines: { L1: { line_id: 'L1', sku: 'hiking-socks', name: 'Hiking socks 3-pack', qty: 1, paid: 2400, list_price: 2400, final_sale: false, parts: [], refunded: 0, credited: 0, remaining: 2400 } } } };
+
+  it('reads lines keyed by line id, the customer id and the dispute flag', () => {
+    const o = normalizeOrder(HO_131);
+    expect(o).toMatchObject({ orderId: 'HO-131', deliveredOn: '2026-12-08', customerEmail: 'dee.hale@example.com', customerId: 'cust-131', openDispute: false });
+    expect(o.lines).toEqual([{ lineId: 'L1', name: 'Hiking socks 3-pack', paidCents: 2400, finalSale: false, refundedCents: 0 }]);
+    expect(normalizeOrder({ order: { ...HO_131.order, dispute_open: true } }).openDispute).toBe(true);
+  });
+
+  it('asks for customer returns by the customer id', async () => {
+    const spec: ToolSpec = { name: 'helpdesk_customer_returns', inputSchema: { type: 'object', properties: { customer: { type: 'string' }, days: { type: 'integer' } }, required: ['customer'] } } as ToolSpec;
+    const c = new RecordingClient({ helpdesk_customer_returns: { customer: 'cust-131', returns: 4 } }, [spec]);
+    expect(await new McpDeskWorld(c).customerReturns('cust-131', 90)).toBe(4);
+    expect(c.calls[0]!.args).toEqual({ customer: 'cust-131', days: 90 });
+  });
+});
