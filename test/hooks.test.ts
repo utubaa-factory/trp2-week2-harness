@@ -60,3 +60,16 @@ test('the public health endpoint answers for the live app', async () => {
   expect(await ok.json()).toMatchObject({ ok: true, version: '1.0.0' });
   expect((await fetch(`${url}/apps/none/health`)).status).toBe(503);
 });
+
+test('a retry re-sends the same webhook-id with a new timestamp and signature: accepted, same request id', async () => {
+  const body = JSON.stringify({ type: 'ticket.created', data: { ticket_id: 'TK-9' } });
+  const first = signed(body, 'msg_9');
+  const ts2 = String(Number(first['webhook-timestamp']) - 7);
+  const sig2 = createHmac('sha256', KEY).update(`msg_9.${ts2}.${body}`).digest('base64');
+  const a = await fetch(`${url}/hooks/halden-1`, { method: 'POST', headers: first, body });
+  const b = await fetch(`${url}/hooks/halden-1`, { method: 'POST', headers: { ...first, 'webhook-timestamp': ts2, 'webhook-signature': `v1,${sig2}` }, body });
+  expect([a.status, b.status]).toEqual([200, 200]);
+  expect(await b.json()).toEqual(await a.json());
+  // Both reach the channel under one request id, which stores the first result and replays it.
+  expect(delivered.slice(-2).map((d) => d.request_id)).toEqual(['hook:msg_9', 'hook:msg_9']);
+});

@@ -81,3 +81,30 @@ test('healthz is open', async () => {
   const res = await fetch(url.replace('/mcp', '/healthz'));
   expect(await res.json()).toEqual({ ok: true });
 });
+
+test('a retried MCP call with the same webhook-id but a new timestamp and signature is accepted', async () => {
+  const SECRET_KEY = Buffer.from(SECRET, 'utf8');
+  let skew = 0;
+  const stdFetch: typeof fetch = async (input, init) => {
+    const body = typeof init?.body === 'string' ? init.body : '';
+    const ts = String(Math.floor(Date.now() / 1000) - skew);
+    const sig = createHmac('sha256', SECRET_KEY).update(`wh_same.${ts}.${body}`).digest('base64');
+    const headers = new Headers(init?.headers);
+    headers.set('webhook-id', 'wh_same');
+    headers.set('webhook-timestamp', ts);
+    headers.set('webhook-signature', `v1,${sig}`);
+    return fetch(input, { ...init, headers });
+  };
+  const call = async () => {
+    const client = new Client({ name: 'simhours-retry', version: '1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url), { fetch: stdFetch }));
+    const res = await client.callTool({ name: 'deliver', arguments: { product_id: 'p1', request_id: 'r-retry', kind: 'ticket.created', payload: {} } });
+    await client.close();
+    return res.structuredContent;
+  };
+  const a = await call();
+  skew = 9;
+  const b = await call();
+  expect(b).toEqual(a);
+  expect(a).toMatchObject({ request_id: 'r-retry' });
+});
