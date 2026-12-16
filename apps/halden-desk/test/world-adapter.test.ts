@@ -89,19 +89,19 @@ describe('McpDeskWorld against the captured schemas', () => {
     const c = new RecordingClient({ teamchat_request_approval: { ok: true, data: { approval_id: 'AP-9', status: 'pending' } } }, CAPTURED);
     const w = new McpDeskWorld(c);
     expect(await w.requestApproval({ channel: '#refund-approvals', amountCents: 30000, summary: 'Ticket T1: refund $300', subject: 'T1', key: 'k' })).toBe('AP-9');
-    expect(c.calls[0]!.args).toEqual({ channel: '#refund-approvals', subject: 'T1', amount: 30000, reason: 'Ticket T1: refund $300', idempotency_key: 'k' });
+    expect(c.calls[0]!.args).toEqual({ channel: 'refund-approvals', subject: 'T1', amount: 30000, reason: 'Ticket T1: refund $300', idempotency_key: 'k' });
   });
 
-  it('retries a post with the other channel spelling when the world does not know the channel', async () => {
-    const c = new RecordingClient({ teamchat_post: (a: Record<string, unknown>) => (a.channel === '#approvals' ? new WorldError('teamchat_post: channel_unknown', { retriable: false }) : { ok: true }) }, CAPTURED);
+  it('sends channel names without # first (guide), and tries the # spelling only if the world does not know it', async () => {
+    const c = new RecordingClient({ teamchat_post: (a: Record<string, unknown>) => (a.channel === 'approvals' ? new WorldError('teamchat_post: channel_unknown', { retriable: false }) : { ok: true }) }, CAPTURED);
     await new McpDeskWorld(c).post('#approvals', 'hi', 'k');
-    expect(c.calls.map((x) => x.args.channel)).toEqual(['#approvals', 'approvals']);
+    expect(c.calls.map((x) => x.args.channel)).toEqual(['approvals', '#approvals']);
   });
 
   it('posts in a team channel through teamchat_post with only its declared fields', async () => {
     const c = new RecordingClient({ teamchat_post: { ok: true } }, CAPTURED);
     await new McpDeskWorld(c).post('#approvals', 'Refund issued: $1.00', 'k-post');
-    expect(c.calls).toEqual([{ tool: 'teamchat_post', args: { channel: '#approvals', text: 'Refund issued: $1.00', idempotency_key: 'k-post' } }]);
+    expect(c.calls).toEqual([{ tool: 'teamchat_post', args: { channel: 'approvals', text: 'Refund issued: $1.00', idempotency_key: 'k-post' } }]);
   });
 
   it('skips an optional tool the world does not offer (internal notes, customer returns)', async () => {
@@ -176,5 +176,12 @@ describe('normalizeOrder counts credits and the world remaining (review finding 
   });
   it('refunded alone still works', () => {
     expect(o({ refunded: 5000, credited: 0, remaining: 5000 }).lines[0]!.refundedCents).toBe(5000);
+  });
+});
+
+describe('ticket text (contract guide: always read the top-level text)', () => {
+  it('reads the top-level text when ticket.text is empty', async () => {
+    const c = new RecordingClient({ helpdesk_get_ticket: { ticket_id: 'T1', text: 'my tent leaks', merged_into: null, replies: [], ticket: { id: 'T1', text: '', email: 'a@b.c', order_id: 'HO-1' } } }, CAPTURED);
+    expect(await new McpDeskWorld(c).getTicket('T1')).toMatchObject({ ticketId: 'T1', text: 'my tent leaks', orderId: 'HO-1' });
   });
 });

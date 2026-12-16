@@ -19,7 +19,7 @@ export type DeskDeps = {
   deadlineMs: number;
 };
 
-const APPROVAL_CHANNEL = '#refund-approvals';
+const APPROVAL_CHANNEL = 'refund-approvals'; // contract guide: without the #
 
 function str(o: unknown, ...keys: string[]): string | undefined {
   for (const k of keys) {

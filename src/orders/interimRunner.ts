@@ -115,7 +115,7 @@ export class InterimRunner {
       ...named(/approv/i),
       ...all,
       '#refund-approvals', 'refund-approvals', '#approvals', 'approvals', '#finance', 'finance',
-    ])].slice(0, 16);
+    ].flatMap((c) => { const b = c.replace(/^#/, ''); return [b, `#${b}`]; }))].slice(0, 16); // guide: names go without #
     const reset = () => world.call('practice_reset', {}).catch((e: unknown) => this.d.log?.('practice_reset failed', { error: String(e) }));
     await reset();
     let found: string | undefined;

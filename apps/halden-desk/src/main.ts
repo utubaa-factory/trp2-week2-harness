@@ -51,7 +51,7 @@ const inner = createDesk({
   policy,
   state: new DeskState(join(stateDir, 'desk.sqlite')),
   llm,
-  deadlineMs: Number(env.DELIVERY_DEADLINE_MS ?? 120_000),
+  deadlineMs: Number(env.DELIVERY_DEADLINE_MS ?? 60_000),
 });
 const desk: typeof inner = {
   ...inner,

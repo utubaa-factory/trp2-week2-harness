@@ -186,8 +186,11 @@ export class McpDeskWorld implements DeskWorld {
     const t = unwrap(raw, 'ticket');
     const mergedInto = str(raw, 'merged_into', 'mergedInto', 'data.merged_into') ?? str(t, 'merged_into', 'mergedInto');
     const messages = asArray(pick(t, 'messages', 'comments') ?? []);
+    // Contract guide: the customer message is the top-level `text`; routine tickets leave ticket.text empty.
+    const nonEmpty = (v: string | undefined) => (v && v.trim() ? v : undefined);
     const text =
-      str(t, 'text', 'body', 'description', 'message') ??
+      nonEmpty(str(raw, 'text', 'data.text')) ??
+      nonEmpty(str(t, 'text', 'body', 'description', 'message')) ??
       messages.map((m) => str(m, 'text', 'body', 'message') ?? '').filter(Boolean).join('\n\n');
     const customerEmail = emailOf(t);
     const orderId = str(t, 'order_id', 'orderId', 'order.id', 'order_number');
@@ -323,17 +326,14 @@ export function readApprovalStatus(r: unknown): 'approved' | 'rejected' | 'pendi
   return undefined;
 }
 
-/** "#approvals" ↔ "approvals": the world may name channels either way. */
-function otherSpelling(channel: string): string {
-  return channel.startsWith('#') ? channel.slice(1) : `#${channel}`;
-}
-
 /** Calls f with the channel, and once more with its other spelling if the world says the channel is unknown. */
 async function withChannel<T>(channel: string, f: (c: string) => Promise<T>): Promise<T> {
+  // Contract guide: channel names go without "#" ("#refund-approvals" returns channel_unknown).
+  const bare = channel.replace(/^#/, '');
   try {
-    return await f(channel);
+    return await f(bare);
   } catch (e) {
-    if (e instanceof WorldError && /channel[_ ](unknown|not[_ ]found)|unknown[_ ]channel|no[_ ]such[_ ]channel/i.test(e.message)) return f(otherSpelling(channel));
+    if (e instanceof WorldError && /channel[_ ](unknown|not[_ ]found)|unknown[_ ]channel|no[_ ]such[_ ]channel/i.test(e.message)) return f(`#${bare}`);
     throw e;
   }
 }

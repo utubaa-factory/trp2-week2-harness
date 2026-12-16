@@ -16,7 +16,7 @@ const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ at: new Date().toISOString(), msg, ...extra }));
 
 const ROOT = join(import.meta.dirname, '..');
-const deliveryDeadlineMs = Number(process.env.DELIVERY_DEADLINE_MS ?? 120_000); // Halden: 120 s
+const deliveryDeadlineMs = Number(process.env.DELIVERY_DEADLINE_MS ?? 60_000); // contract guide: deliver deadline 60 s default; answer by 50 s
 const commitSha = process.env.GIT_COMMIT || 'unknown';
 const VERSION = '0.2.0';
 

@@ -76,7 +76,7 @@ test('E2 asks for approval and defers; approval then refunds $412 exactly once',
   expect(r.status).toBe('deferred');
   expect(world.money()).toEqual([]);
   const ask = world.effects.find((e) => e.op === 'requestApproval')!;
-  expect(ask).toMatchObject({ channel: '#refund-approvals', amountCents: 41200 });
+  expect(ask).toMatchObject({ channel: 'refund-approvals', amountCents: 41200 });
   expect(world.effects.some((e) => e.op === 'note')).toBe(true);
 
   const decided = { event_id: 'ev-1', approval_id: 'appr-1', decision: 'approved' };
