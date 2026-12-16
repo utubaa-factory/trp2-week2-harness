@@ -7,7 +7,7 @@ import { OrderStore } from '../src/orders/store.ts';
 import { Registry } from '../src/deploy/registry.ts';
 import { Supervisor } from '../src/deploy/supervisor.ts';
 import { InterimRunner } from '../src/orders/interimRunner.ts';
-import type { WorldClient } from '@trp2/world';
+import { WorldError, type WorldClient } from '@trp2/world';
 import type { SubmitOrderIn } from '../src/frontdoor/tools.ts';
 
 class FakeFactoryWorld implements WorldClient {
@@ -20,11 +20,13 @@ class FakeFactoryWorld implements WorldClient {
         people: [
           { persona_id: 'rosa', name: 'Rosa Mendes', role: 'head of customer operations' },
           { persona_id: 'tomas', name: 'Tomás Reyes', role: 'finance lead' },
-          { persona_id: 'ivy', name: 'Ivy Chen', role: 'support team lead' },
+          { persona_id: 'ivy', name: 'Ivy Chen', role: 'support team lead', suggested_questions: ['How should replies read?'] },
           { persona_id: 'sam', name: 'Sam Okoro', role: 'IT' },
         ],
       } as T;
-    if (tool === 'ask_person') return { answer: `answer from ${args.persona_id}` } as T;
+    if (tool === 'ask_person')
+      return { answer: args.persona_id === 'tomas' && /approv/i.test(String(args.question)) ? 'Approvals over the limit go to #finance-desk.' : `answer from ${args.persona_id}` } as T;
+    if (tool === 'teamchat_request_approval' && args.channel !== '#finance-desk') throw new WorldError('teamchat_request_approval: channel_unknown', { retriable: false });
     return { ok: true } as T;
   }
   count(tool: string) {
@@ -77,7 +79,7 @@ test('a new order is discovered, deployed, released once and goes live', async (
   expect(registry.live(pid)?.version).toBe('1.0.0');
   const asked = world.calls.filter((c) => c.tool === 'ask_person');
   expect(asked.length).toBeGreaterThanOrEqual(4);
-  expect(asked.length).toBeLessThanOrEqual(12);
+  expect(asked.length).toBeLessThanOrEqual(40);
   expect(asked.every((c) => String(c.args.question).length <= 500)).toBe(true);
   const convo = readFileSync(join(dir, 'conversations', pid, 'ord-1.jsonl'), 'utf8').trim().split('\n');
   expect(convo).toHaveLength(asked.length);
@@ -154,4 +156,21 @@ test('the release names the public webhook and health URLs, and drops a commit t
   const release = world.calls.find((c) => c.tool === 'mark_build_complete')!.args.release as Record<string, unknown>;
   expect(release).toMatchObject({ webhook_url: `https://door.example/hooks/${pid}`, endpoints: { health: `https://door.example/apps/${pid}/health` } });
   expect(release).not.toHaveProperty('commit_sha');
+});
+
+test('phase 1 asks the suggested questions and learns the approval channel on the practice copy', async () => {
+  const { store, world, runner, dir } = setup();
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  const asked = world.calls.filter((c) => c.tool === 'ask_person');
+  expect(asked.some((c) => c.args.persona_id === 'ivy' && c.args.question === 'How should replies read?')).toBe(true);
+  expect(asked.length).toBeGreaterThan(12);
+  const probes = world.calls.filter((c) => c.tool === 'teamchat_request_approval');
+  expect(probes.at(-1)!.args).toMatchObject({ channel: '#finance-desk', amount: 1 });
+  const resets = world.calls.map((c, i) => (c.tool === 'practice_reset' ? i : -1)).filter((i) => i >= 0);
+  expect(resets.length).toBeGreaterThanOrEqual(2);
+  expect(resets[0]!).toBeLessThan(world.calls.indexOf(probes[0]!));
+  expect(resets.at(-1)!).toBeGreaterThan(world.calls.indexOf(probes.at(-1)!));
+  const policy = JSON.parse(readFileSync(join(dir, 'versions', pid, '1.0.0', 'policy.json'), 'utf8'));
+  expect(policy.approvalChannel).toBe('#finance-desk');
 });

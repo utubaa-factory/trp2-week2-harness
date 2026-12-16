@@ -51,6 +51,7 @@ function mentions(text: string, name: string): boolean {
 
 export function createDesk(deps: DeskDeps): Desk {
   const { world, policy, state } = deps;
+  const APPROVALS = policy.approvalChannel ?? APPROVAL_CHANNEL;
   const locks = new Map<string, Promise<unknown>>();
 
   /** One delivery at a time per ticket/approval, so duplicates arriving together never race. */
@@ -130,7 +131,7 @@ export function createDesk(deps: DeskDeps): Desk {
           try {
             approvalId = await retry(() =>
               world.requestApproval({
-              channel: APPROVAL_CHANNEL,
+              channel: APPROVALS,
               amountCents: d.amountCents,
               subject: ticketId,
               summary: `Ticket ${ticketId}, order ${order.orderId}: ${d.kind} of ${fmt(d.amountCents)} under ${d.rules.join(', ')}.`,
@@ -140,13 +141,13 @@ export function createDesk(deps: DeskDeps): Desk {
           } catch (e) {
             if (!(e instanceof WorldError) || e.retriable) throw e;
             // The approval could not be asked for: move no money, and put the ticket with a person.
-            await retry(() => world.note(ticketId, `Could not request approval in ${APPROVAL_CHANNEL} (${e.message}): ${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(", ")}) needs a person. No money moved.`, k("note-approval-failed")));
+            await retry(() => world.note(ticketId, `Could not request approval in ${APPROVALS} (${e.message}): ${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(", ")}) needs a person. No money moved.`, k("note-approval-failed")));
             await retry(() => world.setStatus(ticketId, "with_person", k("status-with_person")));
             return { status: "handled", summary: `approval request refused (${e.message}); handed to a person, no money moved` };
           }
           state.savePending({ approvalId, ticketId, orderId: order.orderId, lineId, customerEmail: order.customerEmail, decision: d });
           await retry(() =>
-            world.note(ticketId, `Waiting for approval ${approvalId} in ${APPROVAL_CHANNEL}: ${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(', ')}).`, k('note-approval')),
+            world.note(ticketId, `Waiting for approval ${approvalId} in ${APPROVALS}: ${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(', ')}).`, k('note-approval')),
           );
           return { status: 'deferred', summary: `waiting for approval of ${fmt(d.amountCents)}` };
         }
@@ -239,7 +240,7 @@ export function createDesk(deps: DeskDeps): Desk {
   /** A scheduled summary: one post per day in the team channel, counting what the desk did. */
   async function onSummary(dl: Delivery, retry: <T>(f: () => Promise<T>) => Promise<T>): Promise<DeskResult> {
     const day = (dl.virtual_now ?? new Date().toISOString()).slice(0, 10);
-    const channel = str(dl.payload, 'channel') ?? policy.refundAnnounceChannel ?? APPROVAL_CHANNEL;
+    const channel = str(dl.payload, 'channel') ?? policy.refundAnnounceChannel ?? APPROVALS;
     const all = state.ticketOutcomes();
     const by = (s: string) => all.filter((r) => r.status === s).length;
     const text = `Daily summary for ${day}: ${all.length} ticket${all.length === 1 ? '' : 's'} worked (${by('handled')} handled, ${by('deferred')} waiting on approval, ${by('rejected')} rejected).`;

@@ -1,35 +1,60 @@
 /**
  * Interim discovery questions (Halden Trail), chosen by the persona's role. Each ≤ 500 characters.
- * The answers are logged to conversations/ for the record; the interim desk's rules are hand-coded
- * from the brief, so they do not change the build (Plan 2's discovery does).
+ *
+ * Attempt 1 showed each persona answers one fact per question: a question that bundles several
+ * topics gets one of them back. So every question here asks about exactly one thing. The
+ * persona's own suggested questions (from `view`) are asked first, word for word.
+ * Answers are logged to conversations/; the approval channel is also read from them.
  */
 export const QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: string[] }> = [
   {
     match: /operation|head|owner|manager/i,
     questions: [
-      'How will you judge whether the refund desk is working? What share of routine tickets should close without your team, and what must never happen?',
+      'What share of routine tickets should close without a person on your team?',
       'Which kinds of tickets must always come to a person rather than be decided by the software?',
+      'What must the desk never do, even if a customer asks for it?',
+      'When a ticket goes to a person, what should the customer be told and what should the ticket say?',
+      'If a customer has more than one order, how should the desk pick the order they mean?',
+      'How should the desk treat duplicate tickets from the same customer about the same item?',
+      'Is there anything about returns that is not written in the policy but that you expect the desk to do?',
     ],
   },
   {
     match: /financ|account|payment/i,
     questions: [
-      'What refund or credit amount needs a person to approve it first, and is a refund exactly at that amount approved automatically?',
-      'How should fees, shipping costs and earlier partial refunds be handled when we work out a refund?',
+      'Which refunds or credits need your approval before they are paid, and in which channel do we ask?',
+      'Is a refund of exactly the approval limit paid without approval?',
+      'How should the original shipping fee be handled in a refund?',
+      'When is the return label free, and what does it cost otherwise?',
+      'How should earlier partial refunds or credits on the same order change what we pay?',
+      'How is a returned part of a kit priced?',
+      'How is an incomplete return, with parts missing, priced?',
+      'If an approval is rejected, what should happen to the ticket and the money?',
     ],
   },
   {
     match: /support|lead|agent|service/i,
     questions: [
-      'Can you walk me through each return rule: windows, late returns, defects, final sale, gifts, kits and incomplete returns?',
-      'How should replies to customers be written and signed, and what should we do when a customer leaves out the order number?',
+      'How many days does a customer have for a full refund, counted from when?',
+      'How do we handle late returns?',
+      'How do we handle a defective item, and for how long after delivery?',
+      'How do we handle items that arrived damaged or the wrong item?',
+      'How do we handle final-sale items?',
+      'How do we handle a return of a gift?',
+      'How do we handle a customer who wants an exchange instead of a refund?',
+      'When a replacement is out of stock, what do we do instead?',
+      'What should we do when a customer leaves out the order number?',
+      'How should replies to customers be written and signed?',
     ],
   },
   {
     match: /\bit\b|tech|engineer|system/i,
     questions: [
-      'Which systems does the desk use, which errors do they return, and how should we retry them?',
-      'How do approvals reach us, can the same decision arrive twice, and what must every money call include?',
+      'Which errors do the help desk, payments and team chat return, and which should be retried?',
+      'Can the same approval decision or webhook arrive twice, and how should we handle that?',
+      'What must every money call include so that a retry never pays twice?',
+      'How quickly must the desk answer each ticket delivery?',
+      'Are payments live or test mode, and is there anything we must not call?',
     ],
   },
 ];
@@ -37,4 +62,5 @@ export const QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: string[] }> = 
 export const GENERIC_QUESTION =
   'What should a returns and refunds desk for your company always do, never do, and hand to a person? Anything the request did not mention?';
 
-export const MAX_QUESTIONS = 12;
+/** Of the 60 questions an order allows; leaves room for follow-ups. */
+export const MAX_QUESTIONS = 40;

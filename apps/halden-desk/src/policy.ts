@@ -19,6 +19,8 @@ export const PolicyConfigSchema = z.object({
   approvalAboveCents: z.number().int().nonnegative(),
   /** A change order may ask for every refund to be posted in a team channel too. */
   refundAnnounceChannel: z.string().regex(/^#[\w-]{1,80}$/).optional(),
+  /** The team-chat channel approvals are asked in, as learned in phase 1 (defaults to #refund-approvals). */
+  approvalChannel: z.string().regex(/^#?[\w-]{1,80}$/).optional(),
 });
 export type PolicyConfig = z.infer<typeof PolicyConfigSchema>;
 

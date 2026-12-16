@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { withRetry, type LlmFn, type WorldClient } from '@trp2/world';
+import { WorldError, withRetry, type LlmFn, type WorldClient } from '@trp2/world';
 import type { OrderRow, OrderStore } from './store.ts';
 import type { Registry } from '../deploy/registry.ts';
 import type { Supervisor } from '../deploy/supervisor.ts';
@@ -29,7 +29,7 @@ export type RunnerDeps = {
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 };
 
-type Persona = { id: string; role: string };
+type Persona = { id: string; role: string; suggested: string[] };
 
 /** Objects in the `view` answer that look like people: an id plus a name or role. */
 function personasFrom(view: unknown): Persona[] {
@@ -39,8 +39,9 @@ function personasFrom(view: unknown): Persona[] {
     if (!v || typeof v !== 'object') return;
     const o = v as Record<string, unknown>;
     const id = o.persona_id ?? o.id;
-    if (typeof id === 'string' && (typeof o.name === 'string' || typeof o.role === 'string')) {
-      out.push({ id, role: `${o.role ?? ''} ${o.title ?? ''} ${o.name ?? ''}` });
+    if (typeof id === 'string' && (typeof o.name === 'string' || typeof o.role === 'string' || typeof o.display_name === 'string')) {
+      const suggested = Array.isArray(o.suggested_questions) ? o.suggested_questions.filter((q): q is string => typeof q === 'string') : [];
+      out.push({ id, role: `${o.role ?? ''} ${o.title ?? ''} ${o.name ?? ''} ${o.display_name ?? ''}`, suggested });
     }
     Object.values(o).forEach(walk);
   };
@@ -100,6 +101,40 @@ export class InterimRunner {
     return { webhook_url: `${base}/hooks/${productId}`, endpoints: { health: `${base}/apps/${productId}/health` } };
   }
 
+  /**
+   * Which team-chat channel takes approval requests, tried on the practice copy (attempt 1: the
+   * live world refused #refund-approvals as channel_unknown). Channels the people named come first.
+   * The practice copy is reset before and after. Undefined if none is accepted or the tool is absent.
+   */
+  private async learnApprovalChannel(world: WorldClient, o: OrderRow, answers: string[]): Promise<string | undefined> {
+    const named = (re?: RegExp) => answers.filter((a) => !re || re.test(a)).flatMap((a) => a.match(/#[a-z0-9][\w-]{0,79}/gi) ?? []);
+    const candidates = [...new Set([...named(/approv/i), ...named(), '#refund-approvals', 'refund-approvals', '#approvals', 'approvals', '#finance', 'finance'])];
+    const reset = () => world.call('practice_reset', {}).catch((e: unknown) => this.d.log?.('practice_reset failed', { error: String(e) }));
+    await reset();
+    let found: string | undefined;
+    for (const channel of candidates) {
+      try {
+        await world.call('teamchat_request_approval', {
+          channel,
+          subject: 'phase-1-channel-check',
+          amount: 1,
+          reason: 'Phase 1 check on the practice copy: which channel takes approval requests.',
+          idempotency_key: `channel-check:${o.order_id}:${channel}`,
+        });
+        found = channel;
+        break;
+      } catch (e) {
+        if (!(e instanceof WorldError) || !/channel/i.test(e.message)) {
+          this.d.log?.('approval channel check stopped', { channel, error: String(e) });
+          break;
+        }
+      }
+    }
+    await reset();
+    this.d.log?.('approval channel', { product_id: o.product_id, found: found ?? null, tried: candidates.length });
+    return found;
+  }
+
   private policyFile(productId: string, version: string) {
     return join(this.d.dirs.versions, productId, version, 'policy.json');
   }
@@ -154,25 +189,24 @@ export class InterimRunner {
     appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.view.jsonl`), { at: new Date().toISOString(), order_id: o.order_id, view: JSON.stringify(view).slice(0, 40_000) });
     const personas = personasFrom(view);
     let asked = 0;
+    const answers: string[] = [];
     for (const p of personas) {
-      const qs = QUESTIONS_BY_ROLE.find((r) => r.match.test(p.role))?.questions ?? [GENERIC_QUESTION];
+      const own = QUESTIONS_BY_ROLE.find((r) => r.match.test(p.role))?.questions ?? [GENERIC_QUESTION];
+      const qs = [...p.suggested, ...own.filter((q) => !p.suggested.includes(q))];
       for (const question of qs) {
         if (asked >= MAX_QUESTIONS) break;
         asked++;
         const answer = await this.retry(() => world.call('ask_person', { persona_id: p.id, question: question.slice(0, 500) }));
-        appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), {
-          at: new Date().toISOString(),
-          order_id: o.order_id,
-          persona_id: p.id,
-          question,
-          answer: typeof answer === 'string' ? answer : ((answer as { answer?: string })?.answer ?? JSON.stringify(answer)),
-        });
+        const text = answerText(answer);
+        answers.push(text);
+        appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), { at: new Date().toISOString(), order_id: o.order_id, persona_id: p.id, question, answer: text });
       }
     }
 
     this.d.store.setState(o.order_id, 'deploying', { stage: 'start 1.0.0', note: `${asked} questions asked` });
     const version = '1.0.0';
-    const port = await this.startVersion(o, version, POLICY_V1);
+    const approvalChannel = await this.learnApprovalChannel(world, o, answers);
+    const port = await this.startVersion(o, version, { ...POLICY_V1, ...(approvalChannel ? { approvalChannel } : {}) });
     await this.d.registry.switchLive(o.product_id, version, port);
 
     const release: Release = {
@@ -220,4 +254,12 @@ export class InterimRunner {
     }
     this.d.store.setState(o.order_id, 'live', { stage: 'live', note: `version ${version} live; ${live.version} draining` });
   }
+}
+
+/** The persona's reply text from an ask_person answer, whatever its wrapping. */
+function answerText(a: unknown): string {
+  if (typeof a === 'string') return a;
+  const o = a as { reply?: unknown; answer?: unknown; data?: { reply?: unknown; answer?: unknown } } | undefined;
+  const t = o?.data?.reply ?? o?.data?.answer ?? o?.reply ?? o?.answer;
+  return typeof t === 'string' ? t : JSON.stringify(a);
 }

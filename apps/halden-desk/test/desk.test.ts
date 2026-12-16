@@ -321,3 +321,9 @@ test('a help-desk 503 on reading the ticket is retried, then the ticket is decid
   expect(r.status).toBe('handled');
   expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 17200 })]);
 });
+
+test('approvals go to the channel the policy names when it names one', async () => {
+  const d = desk({ ...POLICY_V1, approvalChannel: '#finance-approvals' });
+  await ticket(d, 'T95', 'Tent from order HT-1002 is unused, I want a refund.');
+  expect(world.effects.find((e) => e.op === 'requestApproval')).toMatchObject({ channel: '#finance-approvals' });
+});
