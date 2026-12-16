@@ -2,7 +2,7 @@ import type { Cents } from './money.ts';
 import type { Facts } from './rules.ts';
 
 /** A help-desk ticket as the desk needs it. */
-export type Ticket = { ticketId: string; text: string; customerEmail?: string; orderId?: string };
+export type Ticket = { ticketId: string; text: string; customerEmail?: string; orderId?: string; /** The ticket this one was merged into; the desk works that one, not this. */ mergedInto?: string };
 
 export type Order = NonNullable<Facts['order']> & { customerEmail?: string; customerId?: string };
 

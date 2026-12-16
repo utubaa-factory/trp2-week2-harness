@@ -175,14 +175,16 @@ export class McpDeskWorld implements DeskWorld {
   }
 
   async getTicket(ticketId: string): Promise<Ticket> {
-    const t = unwrap(await this.invoke(['helpdesk_get_ticket'], { ticket_id: ticketId }), 'ticket');
+    const raw = await this.invoke(['helpdesk_get_ticket'], { ticket_id: ticketId });
+    const t = unwrap(raw, 'ticket');
+    const mergedInto = str(raw, 'merged_into', 'mergedInto', 'data.merged_into') ?? str(t, 'merged_into', 'mergedInto');
     const messages = asArray(pick(t, 'messages', 'comments') ?? []);
     const text =
       str(t, 'text', 'body', 'description', 'message') ??
       messages.map((m) => str(m, 'text', 'body', 'message') ?? '').filter(Boolean).join('\n\n');
     const customerEmail = emailOf(t);
     const orderId = str(t, 'order_id', 'orderId', 'order.id', 'order_number');
-    return { ticketId: str(t, 'ticket_id', 'id') ?? ticketId, text, ...(customerEmail ? { customerEmail } : {}), ...(orderId ? { orderId } : {}) };
+    return { ticketId: str(t, 'ticket_id', 'id') ?? ticketId, text, ...(customerEmail ? { customerEmail } : {}), ...(orderId ? { orderId } : {}), ...(mergedInto ? { mergedInto } : {}) };
   }
 
   async getOrder(orderNumber: string): Promise<Order | undefined> {

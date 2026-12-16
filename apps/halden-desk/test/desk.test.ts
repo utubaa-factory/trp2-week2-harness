@@ -472,3 +472,19 @@ describe('a blank ticket read (review finding 8)', () => {
     expect(b.status).toBe('handled');
   });
 });
+
+describe('merged and duplicate tickets (review finding 9)', () => {
+  test('a ticket merged into another is not worked again', async () => {
+    const d = desk();
+    world.tickets.set('T2', { ticketId: 'T2', text: 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.', mergedInto: 'T1' });
+    const r = await d.handle({ request_id: 'm-1', kind: 'ticket.created', virtual_now: NOW, payload: { ticket_id: 'T2' } });
+    expect(r.summary).toMatch(/merged into T1/);
+    expect(world.money()).toHaveLength(0);
+  });
+  test('two tickets for the same order line at once move the money once', async () => {
+    const d = desk();
+    const text = 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.';
+    await Promise.all([ticket(d, 'TA', text), ticket(d, 'TB', text)]);
+    expect(world.money()).toHaveLength(1);
+  });
+});
