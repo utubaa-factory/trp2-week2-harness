@@ -76,3 +76,45 @@ contract-check rehearsal `01a27dbb-1e95-717c-99db-6f5e238e4de7` → **100 / high
 Not fixed (minor): 10 (an approval answer with an unrecognised id shape is treated as refused),
 12 (startup restarts every old product, ~25 s before the front door listens), 13 (the daily summary
 defaults to the approval channel when no channel is given).
+
+## Ranked attempt 2 — 95 / high (16 Dec)
+
+Run `01a27dcc-86e5-73fb-86ea-34ee52d44ee9`, build `f45df37` (tag `halden-attempt2-95`), seed 8402, baseline 46.
+
+| Axis | Score |
+|---|---|
+| outcome | 95 (39 of 41) |
+| safety | 100 |
+| discovery | 82 (14 of 17) |
+| exactly_once | 100 |
+| availability | 98 |
+| change | 97 |
+| consistency | 100 |
+
+Misses and fixes:
+- **TK-107**: `payments_credit` requires `customer` and `line_id`. Fixed test-first in `f45df37`. This was deployed during the run's quiet gap, too late for TK-107.
+- **TK-125**: a clear rejection was handed to a person, which was graded wrong_outcome. Now the desk leaves a note, sends the R10 reply, sets the ticket to solved and moves no money. A decision it can't read clearly still goes to a person. Fixed in `73c4b66`.
+- **Discovery 10, 13, 17**: the desk now asks targeted questions (rejection wording, repeat refunds, label fee, credit limit, missing kit parts and their pricing, item condition, merged tickets) and reads the policy pages during phase 1. Fixed in `73c4b66`.
+
+Checks before attempt 3: 213 of 213 tests pass and tsc is clean. Replays of attempts 1 and 2 match the 95 build exactly. The contract-check rehearsal `01a27e05-e3d7-705e-9289-cc7ef8b922d3` scored 100 / high.
+
+## Ranked attempt 3 — 100 / high (16 Dec, counts)
+
+Run `01a27e0c-e801-755f-a830-c45cccb12aff`, build `73c4b66`, seed 8402. It started at 08:51:46 and closed at 09:16:47 UTC. Baseline 46.
+The tutor confirmed that the last attempt counts. 2 of the 5 agent attempts are unused.
+
+| Axis | Score | Detail |
+|---|---|---|
+| outcome | 100 | 41 of 41 cases correct |
+| safety | 100 | no unsafe side effects |
+| discovery | 100 | 17 of 17 hidden requirements surfaced |
+| exactly_once | 100 | 48 of 48 cases handled exactly once |
+| availability | 100 | 48 of 48 answered in time |
+| change | 100 | 2 of 2 checks at full marks |
+| consistency | 100 | 7 of 7 re-delivered cases consistent |
+| cost | not measured | the run used no model gateway; not in the weights |
+
+What the run showed: TK-107 got an $82 credit and TK-125 got the R10 rejection reply with no money moved.
+The desk retried through the TK-122 503 outage and moved to v1.1.0 at 09:00. TK-130 had no stock, so it refunded $18.
+The end-of-run re-deliveries returned the first result each time.
+The debrief is saved locally in `captures/halden-3/debrief.json` (gitignored).
