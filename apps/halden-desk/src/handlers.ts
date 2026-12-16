@@ -213,15 +213,22 @@ export function createDesk(deps: DeskDeps): Desk {
         return again;
       }
 
-      const ticket = await retry(() => world.getTicket(ticketId));
-      if (!ticket.text.trim()) {
-        // Never decide on a ticket we could not read.
+      // A blank read may be a glitch: read again for a few seconds before giving up on the text.
+      const BLANK = 'ticket text came back blank';
+      const ticket = await withRetry(async () => {
+        const t = await retry(() => world.getTicket(ticketId));
+        if (!t.text.trim()) throw new WorldError(BLANK, { retriable: true });
+        return t;
+      }, { deadlineAt: Math.min(deadlineOf(retry), Date.now() + 6_000), marginMs: 0 }).catch((e: unknown) => {
+        if (e instanceof WorldError && e.message === BLANK) return undefined;
+        throw e;
+      });
+      if (!ticket) {
+        // Never decide on a ticket we could not read. No final outcome is saved: a later delivery with text is decided.
         const k = (a: string) => `${ticketId}:all:${a}`;
         await retry(() => world.note(ticketId, 'Ticket text could not be read; over to a person. No decision taken, no money moved.', k('note-unreadable')));
         await retry(() => world.setStatus(ticketId, 'with_person', k('status-with_person')));
-        const out: DeskResult = { status: 'handled', summary: 'ticket text unreadable; handed to a person' };
-        state.saveTicketOutcome(ticketId, out);
-        return out;
+        return { status: 'handled', summary: 'ticket text unreadable; handed to a person' };
       }
       const first = await extractIntent(ticket.text); // keywords only: order lookup needs no model
       const order = await findOrder(ticket, first.intent, retry, str(dl.payload, "order_id", "orderId") ?? ticket.orderId);
@@ -322,7 +329,7 @@ export function createDesk(deps: DeskDeps): Desk {
     policyVersion: policy.version,
     async handle(dl) {
       const deadlineAt = Date.now() + deps.deadlineMs;
-      const retry = <T>(f: () => Promise<T>) => withRetry(f, { deadlineAt });
+      const retry = Object.assign(<T>(f: () => Promise<T>) => withRetry(f, { deadlineAt }), { deadlineAt });
       if (dl.kind === 'ticket.created') return onTicket(dl, retry);
       if (dl.kind === "approval.decided") return onApproval(dl, retry);
       if (dl.kind === "refund.settled") {
@@ -333,4 +340,10 @@ export function createDesk(deps: DeskDeps): Desk {
       return { status: 'rejected', summary: `this app does not handle ${dl.kind}` };
     },
   };
+}
+
+/** The delivery deadline a retry function carries (see handle); a few seconds from now if it carries none. */
+function deadlineOf(retry: unknown): number {
+  const d = (retry as { deadlineAt?: unknown }).deadlineAt;
+  return typeof d === 'number' ? d : Date.now() + 6_000;
 }

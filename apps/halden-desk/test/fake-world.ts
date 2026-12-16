@@ -40,10 +40,12 @@ export class FakeDeskWorld implements DeskWorld {
     return this.effects.filter((e) => e.op === 'refund' || e.op === 'credit');
   }
 
+  blankReads = 0;
   async getTicket(id: string): Promise<Ticket> {
     this.maybeFail('getTicket');
     const t = this.tickets.get(id);
     if (!t) throw new WorldError(`no ticket ${id}`, { retriable: false });
+    if (this.blankReads > 0) { this.blankReads--; return { ...t, text: '' }; }
     return t;
   }
   async getOrder(n: string) {

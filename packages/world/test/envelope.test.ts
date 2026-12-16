@@ -45,3 +45,19 @@ test('a bare {error, status} answer is a failure; 5xx and 429 are retriable', ()
 test('an answer that merely has an error field among real data is not a failure', () => {
   expect(unwrapWorldAnswer('x', { ticket_id: 'T', error: null })).toEqual({ ticket_id: 'T', error: null });
 });
+
+test('a failure with extra metadata (request_id) is still a failure (review finding 8)', () => {
+  try {
+    unwrapWorldAnswer('x', { error: 'service_unavailable', status: 503, request_id: 'r-1', trace_id: 't' });
+    throw new Error('did not throw');
+  } catch (e) {
+    expect(e).toBeInstanceOf(WorldError);
+    expect((e as WorldError).retriable).toBe(true);
+  }
+  expect(() => unwrapWorldAnswer('x', { error: 'not_found', status: 404, hint: 'check id' })).toThrow(WorldError);
+});
+
+test('ok:true with data.status "ok" but an error response is a failure (review finding 8)', () => {
+  expect(() => unwrapWorldAnswer('x', { ok: true, data: { status: 'ok', response: { error: 'service_unavailable', status: 503 } } })).toThrow(WorldError);
+  expect(unwrapWorldAnswer('x', { ok: true, data: { status: 'ok', response: { ticket_id: 'T', error: null } } })).toEqual({ ticket_id: 'T', error: null });
+});

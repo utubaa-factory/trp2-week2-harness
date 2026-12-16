@@ -452,3 +452,23 @@ describe('a returns count the world will not give (review finding 6)', () => {
     expect(world.statuses.get('T5')).toBe('solved');
   });
 });
+
+describe('a blank ticket read (review finding 8)', () => {
+  test('is read again before anything is decided', async () => {
+    world.blankReads = 1;
+    const r = await ticket(desk(), 'T1', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+    expect(r.status).toBe('handled');
+    expect(world.money()).toEqual([expect.objectContaining({ amountCents: 17200 })]);
+  });
+  test('still blank: a person gets it, and a later re-delivery with text is decided', async () => {
+    world.blankReads = 1_000;
+    const short = createDesk({ world, policy: POLICY_V1, state: new DeskState(join(stateDir, 'desk.sqlite')), deadlineMs: 2_500 });
+    const a = await ticket(short, 'T1', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+    expect(a.summary).toMatch(/unreadable/);
+    expect(world.money()).toHaveLength(0);
+    world.blankReads = 0;
+    const b = await ticket(desk(), 'T1', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+    expect(world.money()).toEqual([expect.objectContaining({ amountCents: 17200 })]);
+    expect(b.status).toBe('handled');
+  });
+});

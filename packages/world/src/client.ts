@@ -127,6 +127,21 @@ export async function withRetry<T>(fn: () => Promise<T>, o: RetryOptions): Promi
 
 const RETRIABLE_CODE = /rate_limit|unavailable|timeout|internal|busy|try_again/i;
 
+/** Keys a failure answer may carry besides its error; any other key means real data came back. */
+const FAILURE_KEYS = new Set(['error', 'status', 'message', 'code', 'retry_after', 'detail', 'details', 'request_id', 'trace_id', 'timestamp', 'hint', 'type']);
+
+/** Throws when an answer is a failure: a string `error` with a 4xx/5xx status, or with nothing but failure metadata. */
+function failIfError(tool: string, r: Record<string, unknown>): void {
+  if (typeof r.error !== 'string' || !r.error) return;
+  const status = typeof r.status === 'number' ? r.status : undefined;
+  if (!((status !== undefined && status >= 400) || Object.keys(r).every((k) => FAILURE_KEYS.has(k)))) return;
+  const code = r.error;
+  throw new WorldError(`${tool}: ${code}${r.message ? `: ${String(r.message)}` : ''}`, {
+    status,
+    retriable: (status !== undefined && (status >= 500 || status === 429)) || RETRIABLE_CODE.test(code),
+  });
+}
+
 /**
  * The world wraps every answer: { ok, data: { status, replayed, response, tool }, error, grade }.
  * Returns `response`. ok:false, or data.status "error", is a failure (WorldError), even without isError.
@@ -142,14 +157,7 @@ export function unwrapWorldAnswer(tool: string, out: unknown): unknown {
   }
   // Halden-style failure: a bare { error, status } (e.g. { error: "service_unavailable", status: 503 }).
   const bare = out as Record<string, unknown>;
-  if (!('ok' in bare) && typeof bare.error === 'string' && Object.keys(bare).every((k) => ['error', 'status', 'message', 'code', 'retry_after', 'detail'].includes(k))) {
-    const status = typeof bare.status === 'number' ? bare.status : undefined;
-    const code = bare.error;
-    throw new WorldError(`${tool}: ${code}${bare.message ? `: ${String(bare.message)}` : ''}`, {
-      status,
-      retriable: (status !== undefined && (status >= 500 || status === 429)) || RETRIABLE_CODE.test(code),
-    });
-  }
+  if (!('ok' in bare)) failIfError(tool, bare);
   const data = env.data as { status?: unknown; response?: unknown } | undefined;
   if (env.ok === true && data && typeof data === 'object' && 'response' in data) {
     if (data.status === 'error') {
@@ -157,6 +165,7 @@ export function unwrapWorldAnswer(tool: string, out: unknown): unknown {
       const code = String(r?.error ?? r?.code ?? 'error');
       throw new WorldError(`${tool}: ${code}${r?.message ? `: ${String(r.message)}` : ''}`, { retriable: RETRIABLE_CODE.test(code) });
     }
+    if (data.response && typeof data.response === 'object') failIfError(tool, data.response as Record<string, unknown>);
     return data.response;
   }
   return out;
