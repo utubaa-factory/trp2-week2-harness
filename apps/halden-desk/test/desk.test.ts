@@ -334,3 +334,32 @@ test('a part the customer says they are keeping is not the part returned (TK-109
   expect(r.status).toBe('handled');
   expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 4343 })]);
 });
+
+test('an unclear kit part goes to a person, never a whole-kit refund (review finding 3)', async () => {
+  const d = desk();
+  const r = await ticket(d, 'T110', "Can't keep the pan, sending the pan back from the cook kit (HT-1009). Never used.");
+  expect(world.money()).toEqual([]);
+  expect(world.statuses.get('T110')).toBe('with_person');
+  expect(r.summary).toMatch(/part/);
+});
+
+test('"keeping the pot" excludes a part named "Cooking pot 1L" by any of its words', async () => {
+  world.orders.set(
+    'HT-1011',
+    order('HT-1011', {
+      name: 'Cook kit',
+      paid: 12000,
+      deliveredOn: '2026-12-02',
+      lines: [{ lineId: 'HT-1011-L1', name: 'Cook kit', paidCents: 12000, finalSale: false, refundedCents: 0, kit: { parts: [{ partId: 'pot', name: 'Cooking pot 1L', listCents: 8000 }, { partId: 'pan', name: 'Frying pan', listCents: 6000 }] } }],
+    }),
+  );
+  const d = desk();
+  await ticket(d, 'T111', 'Sending back the pan from the cook kit HT-1011, never used. Keeping the pot.');
+  expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 4343 })]);
+});
+
+test('returning the whole kit with no part named refunds the kit', async () => {
+  const d = desk();
+  await ticket(d, 'T112', 'Returning the cook kit from HT-1009, never used.');
+  expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 11200 })]);
+});

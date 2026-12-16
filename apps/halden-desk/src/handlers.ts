@@ -86,18 +86,22 @@ export function createDesk(deps: DeskDeps): Desk {
   }
 
   /** Which line (and kit part) is being returned: model-validated ids first, then names in the text. */
-  function pickLine(order: Order, intent: Intent, text: string): { lineId?: string; partId?: string } {
+  function pickLine(order: Order, intent: Intent, text: string): { lineId?: string; partId?: string; partUnclear?: boolean } {
     const line =
       order.lines.find((l) => l.lineId === intent.lineId) ??
       (order.lines.length === 1 ? order.lines[0] : order.lines.find((l) => mentions(text, l.name)));
     if (!line) return {};
     const parts = line.kit?.parts ?? [];
     // A part the customer says they keep is not being returned (TK-109: "sending back the pan ... Keeping the pot").
-    const kept = (name: string) => new RegExp(`\\b(keep|keeping|kept|hold on to|holding on to)\\b[^.;]{0,25}\\b${name.toLowerCase().replace(/[^a-z0-9 ]/g, '')}`, 'i').test(text);
+    const words = (name: string) => name.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+    const kept = (name: string) => words(name).some((w) => new RegExp(`\\b(keep|keeping|kept|hold on to|holding on to)\\b[^.;]{0,25}\\b${w}s?\\b`, 'i').test(text));
     const named = parts.filter((p) => mentions(text, p.name) && !kept(p.name));
     const part = parts.find((p) => p.partId === intent.partId) ?? named.at(0);
     const onlyOnePartNamed = named.length === 1;
-    return { lineId: line.lineId, partId: part && (intent.partId === part.partId || onlyOnePartNamed) ? part.partId : undefined };
+    const partId = part && (intent.partId === part.partId || onlyOnePartNamed) ? part.partId : undefined;
+    // Parts are talked about but we cannot tell which one comes back: never fall back to the whole kit.
+    const partUnclear = !partId && parts.some((p) => mentions(text, p.name));
+    return { lineId: line.lineId, partId, partUnclear };
   }
 
   async function execute(
@@ -226,6 +230,7 @@ export function createDesk(deps: DeskDeps): Desk {
         order,
         returnedLineId: pick.lineId,
         returnedPartId: pick.partId,
+        partUnclear: pick.partUnclear,
         reason: intent.reason,
         unused: intent.unused,
         missingParts: intent.missingParts,

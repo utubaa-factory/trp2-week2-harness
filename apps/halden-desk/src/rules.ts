@@ -26,6 +26,8 @@ export type Facts = {
   };
   returnedLineId?: string;
   returnedPartId?: string;
+  /** Kit parts are mentioned but which one is returned is unclear. */
+  partUnclear?: boolean;
   reason: Reason;
   unused: boolean;
   missingParts: boolean;
@@ -64,6 +66,7 @@ export function decide(f: Facts, p: PolicyConfig, virtualNow: string): Decision 
 
   const line = order.lines.find((l) => l.lineId === f.returnedLineId) ?? (order.lines.length === 1 ? order.lines[0] : undefined);
   if (!line) return { kind: 'handoff', rules: ['R11'], why: 'could not tell which item is being returned' };
+  if (line.kit?.parts.length && !f.returnedPartId && f.partUnclear) return { kind: 'handoff', rules: ['R11', 'R12'], why: 'could not tell which part of the kit is being returned' };
 
   const haldenError = HALDEN_ERRORS.has(f.reason);
   const day = dayIndex(order.deliveredOn, virtualNow);
