@@ -140,6 +140,16 @@ export function unwrapWorldAnswer(tool: string, out: unknown): unknown {
     const message = typeof env.error === 'object' && env.error ? (env.error.message ?? '') : '';
     throw new WorldError(`${tool}: ${code}: ${message}`, { retriable: RETRIABLE_CODE.test(code) });
   }
+  // Halden-style failure: a bare { error, status } (e.g. { error: "service_unavailable", status: 503 }).
+  const bare = out as Record<string, unknown>;
+  if (!('ok' in bare) && typeof bare.error === 'string' && Object.keys(bare).every((k) => ['error', 'status', 'message', 'code', 'retry_after', 'detail'].includes(k))) {
+    const status = typeof bare.status === 'number' ? bare.status : undefined;
+    const code = bare.error;
+    throw new WorldError(`${tool}: ${code}${bare.message ? `: ${String(bare.message)}` : ''}`, {
+      status,
+      retriable: (status !== undefined && (status >= 500 || status === 429)) || RETRIABLE_CODE.test(code),
+    });
+  }
   const data = env.data as { status?: unknown; response?: unknown } | undefined;
   if (env.ok === true && data && typeof data === 'object' && 'response' in data) {
     if (data.status === 'error') {

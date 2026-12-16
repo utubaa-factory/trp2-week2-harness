@@ -198,6 +198,15 @@ export function createDesk(deps: DeskDeps): Desk {
       if (done) return done;
 
       const ticket = await retry(() => world.getTicket(ticketId));
+      if (!ticket.text.trim()) {
+        // Never decide on a ticket we could not read.
+        const k = (a: string) => `${ticketId}:all:${a}`;
+        await retry(() => world.note(ticketId, 'Ticket text could not be read; over to a person. No decision taken, no money moved.', k('note-unreadable')));
+        await retry(() => world.setStatus(ticketId, 'with_person', k('status-with_person')));
+        const out: DeskResult = { status: 'handled', summary: 'ticket text unreadable; handed to a person' };
+        state.saveTicketOutcome(ticketId, out);
+        return out;
+      }
       const first = await extractIntent(ticket.text); // keywords only: order lookup needs no model
       const order = await findOrder(ticket, first.intent, retry, str(dl.payload, "order_id", "orderId") ?? ticket.orderId);
       const { intent } = order

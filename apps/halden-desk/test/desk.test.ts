@@ -304,3 +304,20 @@ test('an approval the world refuses moves no money and hands the ticket to a per
   expect(world.money()).toEqual([]);
   expect(world.statuses.get('T80')).toBe('with_person');
 });
+
+test('a ticket with no readable text is handed to a person, never declined', async () => {
+  const d = desk();
+  const r = await ticket(d, 'T90', '   ');
+  expect(r.status).toBe('handled');
+  expect(world.money()).toEqual([]);
+  expect(world.statuses.get('T90')).toBe('with_person');
+  expect(world.effects.some((e) => e.op === 'reply')).toBe(false);
+});
+
+test('a help-desk 503 on reading the ticket is retried, then the ticket is decided on its real text', async () => {
+  const d = desk();
+  world.failNext('getTicket', 1);
+  const r = await ticket(d, 'T91', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+  expect(r.status).toBe('handled');
+  expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 17200 })]);
+});
