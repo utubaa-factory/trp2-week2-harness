@@ -92,8 +92,11 @@ export function createDesk(deps: DeskDeps): Desk {
       (order.lines.length === 1 ? order.lines[0] : order.lines.find((l) => mentions(text, l.name)));
     if (!line) return {};
     const parts = line.kit?.parts ?? [];
-    const part = parts.find((p) => p.partId === intent.partId) ?? parts.filter((p) => mentions(text, p.name)).at(0);
-    const onlyOnePartNamed = parts.filter((p) => mentions(text, p.name)).length === 1;
+    // A part the customer says they keep is not being returned (TK-109: "sending back the pan ... Keeping the pot").
+    const kept = (name: string) => new RegExp(`\\b(keep|keeping|kept|hold on to|holding on to)\\b[^.;]{0,25}\\b${name.toLowerCase().replace(/[^a-z0-9 ]/g, '')}`, 'i').test(text);
+    const named = parts.filter((p) => mentions(text, p.name) && !kept(p.name));
+    const part = parts.find((p) => p.partId === intent.partId) ?? named.at(0);
+    const onlyOnePartNamed = named.length === 1;
     return { lineId: line.lineId, partId: part && (intent.partId === part.partId || onlyOnePartNamed) ? part.partId : undefined };
   }
 

@@ -327,3 +327,10 @@ test('approvals go to the channel the policy names when it names one', async () 
   await ticket(d, 'T95', 'Tent from order HT-1002 is unused, I want a refund.');
   expect(world.effects.find((e) => e.op === 'requestApproval')).toMatchObject({ channel: '#finance-approvals' });
 });
+
+test('a part the customer says they are keeping is not the part returned (TK-109)', async () => {
+  const d = desk();
+  const r = await ticket(d, 'T109', "I'm sending back the pan from the cook kit (HT-1009), never used. Keeping the pot.");
+  expect(r.status).toBe('handled');
+  expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 4343 })]);
+});
