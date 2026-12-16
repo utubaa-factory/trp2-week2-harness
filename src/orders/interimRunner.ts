@@ -147,6 +147,34 @@ export class InterimRunner {
     return found ?? maybe;
   }
 
+  /**
+   * Reads the policy pages on the practice copy and records them (read only, attempt 3: the scenario's rules
+   * come from the people and the policy page). Any failure is logged and ignored: it never blocks the build.
+   */
+  private async readPolicyPages(world: WorldClient, o: OrderRow): Promise<void> {
+    const file = join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.policy.jsonl`);
+    try {
+      const list = await withRetry(() => world.call('policy_list', {}), { deadlineAt: Date.now() + 15_000 });
+      const raw = JSON.stringify(list);
+      const ids = [...new Set([...raw.matchAll(/"(?:page_id|id|slug|page)"\s*:\s*"([^"]{1,80})"/g)].map((m) => m[1]!))].slice(0, 10);
+      appendJsonl(file, { at: new Date().toISOString(), tool: 'policy_list', result: raw.slice(0, 20_000) });
+      // The argument name comes from the tool's schema when the world lists it (page_id, id, slug, ...).
+      const spec = (world.tools ? await world.tools().catch(() => []) : []).find((t) => t.name === 'policy_read');
+      const req = (spec?.inputSchema as { required?: string[]; properties?: Record<string, unknown> } | undefined);
+      const key = req?.required?.[0] ?? Object.keys(req?.properties ?? {})[0] ?? 'page_id';
+      for (const id of ids) {
+        try {
+          const page = await withRetry(() => world.call('policy_read', { [key]: id }), { deadlineAt: Date.now() + 15_000 });
+          appendJsonl(file, { at: new Date().toISOString(), tool: 'policy_read', page_id: id, result: JSON.stringify(page).slice(0, 40_000) });
+        } catch (e) {
+          this.d.log?.('policy page not read', { page_id: id, error: String(e).slice(0, 200) });
+        }
+      }
+    } catch (e) {
+      this.d.log?.('policy pages not read', { error: String(e).slice(0, 200) });
+    }
+  }
+
   private policyFile(productId: string, version: string) {
     return join(this.d.dirs.versions, productId, version, 'policy.json');
   }
@@ -208,13 +236,21 @@ export class InterimRunner {
       for (const question of qs) {
         if (asked >= MAX_QUESTIONS) break;
         asked++;
-        const answer = await this.retry(() => world.call('ask_person', { persona_id: p.id, question: question.slice(0, 500) }));
+        let answer: unknown;
+        try {
+          answer = await this.retry(() => world.call('ask_person', { persona_id: p.id, question: question.slice(0, 500) }));
+        } catch (e) {
+          // One refused question must not stop discovery or the build.
+          this.d.log?.('question refused', { persona_id: p.id, error: String(e).slice(0, 200) });
+          continue;
+        }
         const text = answerText(answer);
         answers.push(text);
         appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), { at: new Date().toISOString(), order_id: o.order_id, persona_id: p.id, question, answer: text });
       }
     }
 
+    await this.readPolicyPages(world, o);
     this.d.store.setState(o.order_id, 'deploying', { stage: 'start 1.0.0', note: `${asked} questions asked` });
     const version = '1.0.0';
     const approvalChannel = await this.learnApprovalChannel(world, o, answers);

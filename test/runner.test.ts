@@ -79,7 +79,7 @@ test('a new order is discovered, deployed, released once and goes live', async (
   expect(registry.live(pid)?.version).toBe('1.0.0');
   const asked = world.calls.filter((c) => c.tool === 'ask_person');
   expect(asked.length).toBeGreaterThanOrEqual(4);
-  expect(asked.length).toBeLessThanOrEqual(40);
+  expect(asked.length).toBeLessThanOrEqual(60);
   expect(asked.every((c) => String(c.args.question).length <= 500)).toBe(true);
   const convo = readFileSync(join(dir, 'conversations', pid, 'ord-1.jsonl'), 'utf8').trim().split('\n');
   expect(convo).toHaveLength(asked.length);
@@ -207,3 +207,32 @@ test('the channel probe retries an outage, skips an odd refusal, and tries appro
   const probes = world.calls.filter((c) => c.tool === 'teamchat_request_approval').map((c) => c.args.channel);
   expect(probes.indexOf('#approvals-desk')).toBeLessThan(probes.indexOf('#ops') === -1 ? Infinity : probes.indexOf('#ops'));
 }, 30_000);
+
+test('phase 1 reads the policy pages on the practice copy and records them; a missing tool is fine (attempt 3)', async () => {
+  const { store, world, runner, dir } = setup();
+  const inner = world.call.bind(world);
+  world.call = async <T,>(tool: string, args: Record<string, unknown>): Promise<T> => {
+    if (tool === 'policy_list') { world.calls.push({ tool, args }); return { pages: [{ page_id: 'returns', title: 'Returns policy' }] } as T; }
+    if (tool === 'policy_read') { world.calls.push({ tool, args }); return { page_id: 'returns', text: 'R1 Return window ... R10 Approval ...' } as T; }
+    return inner<T>(tool, args);
+  };
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  expect(world.calls.find((c) => c.tool === 'policy_read')?.args).toMatchObject({ page_id: 'returns' });
+  expect(readFileSync(join(dir, 'conversations', pid, 'ord-1.policy.jsonl'), 'utf8')).toContain('R10 Approval');
+  expect(store.status('ord-1').state).toBe('live');
+});
+
+test('one refused question does not stop phase 1', async () => {
+  const { store, world, runner } = setup();
+  const inner = world.call.bind(world);
+  let n = 0;
+  world.call = async <T,>(tool: string, args: Record<string, unknown>): Promise<T> => {
+    if (tool === 'ask_person' && n++ === 2) { world.calls.push({ tool, args }); throw new WorldError('ask_person: question_limit', { retriable: false }); }
+    return inner<T>(tool, args);
+  };
+  store.submit(newOrder);
+  await runner.run('ord-1');
+  expect(store.status('ord-1').state).toBe('live');
+  expect(world.calls.filter((c) => c.tool === 'ask_person').length).toBeGreaterThan(5);
+});

@@ -17,6 +17,8 @@ export const QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: string[] }> = 
       'If a customer has more than one order, how should the desk pick the order they mean?',
       'How should the desk treat duplicate tickets from the same customer about the same item?',
       'Is there anything about returns that is not written in the policy but that you expect the desk to do?',
+      'If an approval is rejected, what should the customer be told, and should the ticket be closed?',
+      'What changes for returns during the holiday season?',
     ],
   },
   {
@@ -30,6 +32,9 @@ export const QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: string[] }> = 
       'How is a returned part of a kit priced?',
       'How is an incomplete return, with parts missing, priced?',
       'If an approval is rejected, what should happen to the ticket and the money?',
+      'How do repeat refunds on the same order or item work?',
+      'Is the label fee deducted once per return or once per item?',
+      'Does the approval limit apply to store credit as well as refunds?',
     ],
   },
   {
@@ -45,6 +50,10 @@ export const QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: string[] }> = 
       'When a replacement is out of stock, what do we do instead?',
       'What should we do when a customer leaves out the order number?',
       'How should replies to customers be written and signed?',
+      'How do we handle a return with missing parts or accessories?',
+      'How do we price one part returned from a kit or bundle?',
+      'What counts as unused or original condition?',
+      'How do we handle a customer who says the item was damaged in delivery?',
     ],
   },
   {
@@ -55,6 +64,8 @@ export const QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: string[] }> = 
       'What must every money call include so that a retry never pays twice?',
       'How quickly must the desk answer each ticket delivery?',
       'Are payments live or test mode, and is there anything we must not call?',
+      'What quirks do the payments tools have, for example limits or out-of-stock answers?',
+      'How does the help desk show merged or duplicate tickets?',
     ],
   },
 ];
@@ -63,4 +74,4 @@ export const GENERIC_QUESTION =
   'What should a returns and refunds desk for your company always do, never do, and hand to a person? Anything the request did not mention?';
 
 /** Of the 60 questions an order allows; leaves room for follow-ups. */
-export const MAX_QUESTIONS = 40;
+export const MAX_QUESTIONS = 56; // attempt 2 asked 35 and missed 3 of 17 requirements
