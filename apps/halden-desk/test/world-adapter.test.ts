@@ -165,3 +165,16 @@ describe('readApprovalStatus (review finding 4)', () => {
     expect(readApprovalStatus({})).toBeUndefined();
   });
 });
+
+describe('normalizeOrder counts credits and the world remaining (review finding 11)', () => {
+  const o = (line: Record<string, unknown>) => normalizeOrder({ order: { id: 'HO-1', delivered_on: '2026-12-01', lines: { L1: { line_id: 'L1', name: 'Jacket', qty: 1, paid: 10000, list_price: 10000, final_sale: false, parts: [], ...line } } } });
+  it('a credit already given counts as money back', () => {
+    expect(o({ refunded: 0, credited: 3000, remaining: 7000 }).lines[0]!.refundedCents).toBe(3000);
+  });
+  it('the world remaining wins when it says less is left', () => {
+    expect(o({ refunded: 0, credited: 0, remaining: 6000 }).lines[0]!.refundedCents).toBe(4000);
+  });
+  it('refunded alone still works', () => {
+    expect(o({ refunded: 5000, credited: 0, remaining: 5000 }).lines[0]!.refundedCents).toBe(5000);
+  });
+});

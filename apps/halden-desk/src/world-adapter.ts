@@ -65,12 +65,19 @@ function asArray(v: unknown, ...keys: string[]): unknown[] {
 
 function normalizeLine(l: unknown): OrderLine {
   const parts = asArray(pick(l, 'kit.parts', 'parts', 'kit_parts', 'components') ?? [], 'parts');
+  const paidCents = toCents(l, ['paid_cents', 'price_paid_cents', 'amount_paid_cents', 'price_cents', 'paid', 'price_paid', 'amount_paid', 'price']);
+  // Money already back with the customer: refunds and credits, or what the world says is no longer left, whichever is more.
+  const backCents =
+    toCents(l, ['refunded_cents', 'refunded_amount_cents', 'refunded', 'refunded_amount']) +
+    toCents(l, ['credited_cents', 'credited_amount_cents', 'credited', 'credited_amount']);
+  const remaining = pick(l, 'remaining_cents', 'remaining');
+  const notLeftCents = typeof remaining === 'number' && remaining >= 0 && remaining <= paidCents ? paidCents - toCents(l, ['remaining_cents', 'remaining']) : 0;
   return {
     lineId: str(l, 'line_id', 'lineId', 'id', 'sku') ?? '',
     name: str(l, 'name', 'product_name', 'title', 'sku') ?? '',
-    paidCents: toCents(l, ['paid_cents', 'price_paid_cents', 'amount_paid_cents', 'price_cents', 'paid', 'price_paid', 'amount_paid', 'price']),
+    paidCents,
     finalSale: bool(l, 'final_sale', 'finalSale', 'is_final_sale'),
-    refundedCents: toCents(l, ['refunded_cents', 'refunded_amount_cents', 'refunded', 'refunded_amount']),
+    refundedCents: Math.max(backCents, notLeftCents),
     ...(parts.length
       ? {
           kit: {
