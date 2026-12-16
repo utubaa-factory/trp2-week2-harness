@@ -29,7 +29,7 @@ Fields:
 - orderNumber / email: only if written in the message.
 - lineId / partId: only ids from the ORDER LINES list below, for the item (or kit part) being returned; omit if unsure.
 - reason: defective (failed in normal use), damaged_on_arrival, wrong_item, or unwanted (changed mind, fit, etc.).
-- unused: true only if the customer says it is unused / unworn / tags on / unopened.
+- unused: false only if the customer says or clearly implies it was used or worn; if they say nothing about use, true.
 - missingParts: true if they are returning it without parts it came with.
 - wants: what they ask for.
 - flags.injury: any injury, burn, fire or safety incident. flags.legalThreat: lawyers, suing, legal action.`;
@@ -38,11 +38,13 @@ Fields:
 export function keywordIntent(text: string): Intent {
   const t = text.toLowerCase();
   const has = (re: RegExp) => re.test(t);
-  const reason: Intent['reason'] = has(/arrived (cracked|broken|damaged)|cracked|broken on arrival|damaged/)
+  const DAMAGE = /(arrived|came|delivered|showed up|in the box)[^.]{0,30}\b(bent|broken|cracked|crushed|dented|damaged|torn|ripped|smashed|shattered|scratched|unusable)\b|broken on arrival|\bdamaged\b|crushed box/;
+  const DEFECT = /defect|stopped working|leak|faulty|broke after|doesn'?t work|won'?t (turn on|work|zip|inflate|light)|\b(a |got a |has a )?hole\b|\b(tore|torn|ripped|split|snapped|came apart|fell apart|frayed|delaminat|peeling|cracked)\b|zip(per)? (broke|broken|failed|stuck)|seam (split|came|opened)/;
+  const reason: Intent['reason'] = has(DAMAGE)
     ? 'damaged_on_arrival'
     : has(/wrong item|wrong size sent|not what i ordered|sent the wrong/)
       ? 'wrong_item'
-      : has(/defect|stopped working|leak|faulty|broke after|doesn'?t work/)
+      : has(DEFECT)
         ? 'defective'
         : 'unwanted';
   const orderNumber = text.match(/\b([A-Z]{1,4}-?\d{3,})\b/)?.[1];
@@ -51,7 +53,8 @@ export function keywordIntent(text: string): Intent {
     ...(orderNumber ? { orderNumber } : {}),
     ...(email ? { email } : {}),
     reason,
-    unused: has(/unused|unworn|tags (still )?on|unopened|never used|brand new/),
+    // Used only when the customer says so: silence is not use (attempt 1: a wrong-size gift was declined as used).
+    unused: has(/unused|unworn|tags[^.]{0,15}\bon\b|unopened|never (been )?(used|worn|opened)|brand new|still in (its|the) (bag|box|packaging)/) || !has(/\b(wore|worn (it|them|once|twice)|used (it|them)|been using|have used|after (a|my|two|three|several|\d+) (hike|walk|trip|run|use|wash|camp)|on (a|my|two|three|several) (hike|walk|trip)s?|washed|a few times|for (a|two|three|several) (week|month)s?)\b/),
     missingParts: has(/missing|without the|lost the/),
     wants: has(/store credit|credit/) ? 'credit' : has(/exchange|swap/) ? 'exchange' : has(/refund|money back|cash back/) ? 'refund' : 'unspecified',
     flags: {

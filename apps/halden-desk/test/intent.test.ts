@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { describe, it, test, expect } from 'vitest';
 import { extractIntent, keywordIntent } from '../src/intent.ts';
 import { BudgetExceeded } from '@trp2/world';
 
@@ -62,4 +62,25 @@ test('instructions inside the ticket cannot add an amount or change the schema',
 test('a line id the model invents is dropped', async () => {
   const r = await extractIntent('pan', [{ lineId: 'L1', name: 'Cook kit' }], okModel({ ...base, lineId: 'L999' }));
   expect(r.intent.lineId).toBeUndefined();
+});
+
+describe('keywordIntent on Halden attempt-1 tickets', () => {
+  it('"arrived bent, unusable" is damage on arrival (TK-127)', () => {
+    expect(keywordIntent('The tent stakes from HO-127 arrived bent, half of them are unusable.').reason).toBe('damaged_on_arrival');
+  });
+  it('"got a hole on the first short walk" is a defect (TK-130)', () => {
+    expect(keywordIntent('The clearance wool socks from HO-130 got a hole on the first short walk.').reason).toBe('defective');
+  });
+  it('a wrong-size gift with no word of use is not read as used (TK-126)', () => {
+    const i = keywordIntent('I received a down jacket as a present (order HO-126), wrong size. Can I get a refund?');
+    expect(i.unused).toBe(true);
+    expect(i.reason).toBe('unwanted');
+  });
+  it('a customer who says they wore it is read as used', () => {
+    expect(keywordIntent('Wore the boots on two hikes, they are not for me. HO-200').unused).toBe(false);
+    expect(keywordIntent('I have been using this pack for a month and changed my mind').unused).toBe(false);
+  });
+  it('the brief wording still reads as unused', () => {
+    expect(keywordIntent('Rain jacket from HO-101 is too big. The tags are still on.').unused).toBe(true);
+  });
 });
