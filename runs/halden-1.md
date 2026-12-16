@@ -48,3 +48,31 @@ TK-139 ($252, v2: approval), TK-114 / TK-138 (day 61 / 70: declined), TK-121 (la
   The desk looks orders up by that email and asks only if it finds none or several.
 - **R11 hand-offs** add a note and set the ticket to a person, but send the customer no reply.
 - No model: tickets are read by keyword rules only.
+
+## Fresh-eyes review before attempt 2 (fixed, test first)
+
+An independent read-only review of the desk found failure paths attempt 1 never exercised.
+Each fix below has a test that reproduced the reviewer's scenario and failed first.
+
+| # | Finding | Fix | Commit |
+|---|---|---|---|
+| 1–2 | Negated claims ("not damaged") and silence misread; used phrases not decisive | Negation stripped; any "used" phrase wins; damage needs a delivery word | `267e9cd` |
+| 3 | An unclear kit part could fall back to a whole-kit refund | Unclear part → a person | `6d76f1c` |
+| 4 | Duplicate `approval.decided` with a new event id could act on a second, opposite decision | First decision is final per approval id; `teamchat_get_approval` has the last word; "pending" defers | `3bcc24e` |
+| 5 | Re-delivery after a half-finished ticket re-decided from the already-refunded order (TK-137 → "refund of $0.00") or a later clock | The decision is saved before any world write and replayed with the same keys | `3b57f5c` |
+| 6 | A refused returns count counted as 0 (R11 could be missed) | Unknown count + money or an offer → a person | `05c5573` |
+| 7 | Channel probe stopped on one outage or odd refusal | Each probe retried; continues past non-channel refusals; approval-named channels first | `dc52c5a` |
+| 8 | Failure answers with extra fields, or inside `ok:true`, passed as success; a blank read was final | Any string `error` with status ≥ 400 or only failure metadata is a failure; blank ticket read again, never finalised | `ad679a8` |
+| 9 | Merged tickets worked twice; money keyed per ticket | `merged_into` skipped; refund/credit/replacement/label keyed by order + line; no $0 refunds | `a7756d7` |
+| 11 | `credited` / `remaining` ignored | Money back = max(refunded + credited, paid − remaining) | `72bf20d` |
+
+Tutor note (16 Dec): a retry re-sends the same webhook-id with a new timestamp and signature.
+Both doors verify each request on its own (no webhook-id memory) and de-duplicate downstream by
+`request_id` / `order_id`, returning the first result. Pinned by tests in `eb5d04f`.
+
+After all fixes: 206/206 tests, tsc clean, the attempt-1 replay unchanged, deployed `72bf20d`,
+contract-check rehearsal `01a27dbb-1e95-717c-99db-6f5e238e4de7` → **100 / high**
+(practice probe found the approval channel `approvals`).
+Not fixed (minor): 10 (an approval answer with an unrecognised id shape is treated as refused),
+12 (startup restarts every old product, ~25 s before the front door listens), 13 (the daily summary
+defaults to the approval channel when no channel is given).
