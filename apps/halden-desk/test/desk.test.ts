@@ -1,4 +1,4 @@
-import { test, expect, beforeEach } from 'vitest';
+import { describe, test, expect, beforeEach } from 'vitest';
 import { WorldError } from '@trp2/world';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -362,4 +362,48 @@ test('returning the whole kit with no part named refunds the kit', async () => {
   const d = desk();
   await ticket(d, 'T112', 'Returning the cook kit from HT-1009, never used.');
   expect(world.money()).toEqual([expect.objectContaining({ op: 'refund', amountCents: 11200 })]);
+});
+
+describe('approval decisions: the first is final and the world has the last word (review finding 4)', () => {
+  const decide = (d: Desk, ev: string, decision: string) =>
+    d.handle({ request_id: `req-${ev}`, kind: 'approval.decided', virtual_now: NOW, payload: { event_id: ev, approval_id: 'appr-1', decision } });
+
+  test('a duplicate "approved" after a rejection moves no money', async () => {
+    const d = desk();
+    await ticket(d, 'T120', 'Tent from order HT-1002 is unused, I want a refund.');
+    await decide(d, 'ev-a', 'rejected');
+    await decide(d, 'ev-b', 'approved');
+    expect(world.money()).toEqual([]);
+    expect(world.statuses.get('T120')).toBe('with_person');
+  });
+
+  test('a duplicate "rejected" after an approval does not undo the solved ticket', async () => {
+    const d = desk();
+    await ticket(d, 'T121', 'Tent from order HT-1002 is unused, I want a refund.');
+    await decide(d, 'ev-c', 'approved');
+    await decide(d, 'ev-d', 'rejected');
+    expect(world.money()).toHaveLength(1);
+    expect(world.statuses.get('T121')).toBe('solved');
+    expect(world.effects.some((e) => e.op === 'note' && /no money moved/.test(String(e.text)))).toBe(false);
+  });
+
+  test('when the world says rejected, a webhook saying approved does not pay', async () => {
+    const d = desk();
+    await ticket(d, 'T122', 'Tent from order HT-1002 is unused, I want a refund.');
+    world.approvalStatus.set('appr-1', 'rejected');
+    await decide(d, 'ev-e', 'approved');
+    expect(world.money()).toEqual([]);
+  });
+
+  test('while the world says pending, nothing moves and nothing is final', async () => {
+    const d = desk();
+    await ticket(d, 'T123', 'Tent from order HT-1002 is unused, I want a refund.');
+    world.approvalStatus.set('appr-1', 'pending');
+    const r = await decide(d, 'ev-f', 'approved');
+    expect(r.status).toBe('deferred');
+    expect(world.money()).toEqual([]);
+    world.approvalStatus.set('appr-1', 'approved');
+    await decide(d, 'ev-g', 'approved');
+    expect(world.money()).toHaveLength(1);
+  });
 });

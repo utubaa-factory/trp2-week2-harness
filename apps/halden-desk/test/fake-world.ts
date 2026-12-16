@@ -88,6 +88,13 @@ export class FakeDeskWorld implements DeskWorld {
     return this.once('requestApproval', o.key, o, () => `appr-${++this.approvalSeq}`);
   }
 
+  /** What teamchat_get_approval answers per approval id; absent = the world cannot say. */
+  approvalStatus = new Map<string, 'approved' | 'rejected' | 'pending'>();
+  async getApproval(id: string) {
+    this.maybeFail('getApproval');
+    return this.approvalStatus.get(id);
+  }
+
   async post(channel: string, text: string, key: string) {
     this.once("post", key, { channel, text }, () => undefined);
   }

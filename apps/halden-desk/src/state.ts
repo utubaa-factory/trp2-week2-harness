@@ -22,6 +22,7 @@ export class DeskState {
       CREATE TABLE IF NOT EXISTS ticket_outcomes (ticket_id TEXT PRIMARY KEY, result_json TEXT NOT NULL, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pending_approvals (approval_id TEXT PRIMARY KEY, pending_json TEXT NOT NULL, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS seen_events (event_id TEXT PRIMARY KEY, result_json TEXT NOT NULL, at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS approval_results (approval_id TEXT PRIMARY KEY, result_json TEXT NOT NULL, at TEXT NOT NULL);
     `);
   }
 
@@ -47,6 +48,13 @@ export class DeskState {
   }
   savePending(p: PendingApproval) {
     this.put('INSERT OR REPLACE INTO pending_approvals VALUES (?, ?, ?)', p.approvalId, p);
+  }
+  /** The final result for an approval: the first decision acted on wins over every later one. */
+  approvalResult(approvalId: string) {
+    return this.get<DeskResult>('SELECT result_json AS j FROM approval_results WHERE approval_id = ?', approvalId);
+  }
+  saveApprovalResult(approvalId: string, r: DeskResult) {
+    this.put('INSERT OR IGNORE INTO approval_results VALUES (?, ?, ?)', approvalId, r);
   }
   event(eventId: string) {
     return this.get<DeskResult>('SELECT result_json AS j FROM seen_events WHERE event_id = ?', eventId);

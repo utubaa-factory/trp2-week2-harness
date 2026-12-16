@@ -264,15 +264,28 @@ export function createDesk(deps: DeskDeps): Desk {
     const eventId = str(dl.payload, 'event_id', 'eventId');
     const approvalId = str(dl.payload, 'approval_id', 'approvalId', 'id');
     const decisionText = (str(dl.payload, "decision", "status", "outcome") ?? "").toLowerCase();
-    const approved = isApproved(dl.payload, decisionText);
+    let approved = isApproved(dl.payload, decisionText);
     if (!approvalId) return { status: 'rejected', summary: 'approval.decided without an approval id' };
     return serial(`a:${approvalId}`, async () => {
       if (eventId) {
         const seen = state.event(eventId);
         if (seen) return seen;
       }
+      // The first decision acted on is final: an injected duplicate (any event id) gets the same answer.
+      const final = state.approvalResult(approvalId);
+      if (final) return final;
       const p: PendingApproval | undefined = state.pending(approvalId);
       if (!p) return { status: 'rejected', summary: `unknown approval ${approvalId}` };
+      // The team chat has the last word on the decision; the webhook body is only used if it cannot say.
+      let recorded: 'approved' | 'rejected' | 'pending' | undefined;
+      try {
+        recorded = await retry(() => world.getApproval(approvalId));
+      } catch (e) {
+        if (!(e instanceof WorldError) || e.retriable) throw e;
+        recorded = undefined;
+      }
+      if (recorded === 'pending') return { status: 'deferred', summary: `approval ${approvalId} still pending in the team chat` };
+      if (recorded) approved = recorded === 'approved';
       const k = (action: string) => `${p.ticketId}:${p.lineId}:${action}`;
       let result: DeskResult;
       if (approved && (p.decision.kind === 'refund' || p.decision.kind === 'credit')) {
@@ -283,8 +296,8 @@ export function createDesk(deps: DeskDeps): Desk {
         await retry(() => world.setStatus(p.ticketId, 'with_person', k('status-with_person')));
         result = { status: 'handled', summary: `approval ${decisionText || 'not approved'}; handed to a person` };
       }
+      state.saveApprovalResult(approvalId, result);
       if (eventId) state.saveEvent(eventId, result);
-      // A second event id for the same approval must not pay again: pay() is keyed by ticket+line.
       return result;
     });
   }

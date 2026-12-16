@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WorldError, type ToolSpec, type WorldClient } from '@trp2/world';
-import { McpDeskWorld, normalizeOrder, toCents } from '../src/world-adapter.ts';
+import { McpDeskWorld, normalizeOrder, readApprovalStatus, toCents } from '../src/world-adapter.ts';
 
 // Real tool schemas captured from the Factory contract-check world (2026-12-15).
 const CAPTURED: ToolSpec[] = JSON.parse(
@@ -152,5 +152,16 @@ describe('Halden answers (captured from the ranked run)', () => {
     const c = new RecordingClient({ helpdesk_customer_returns: { customer: 'cust-131', returns: 4 } }, [spec]);
     expect(await new McpDeskWorld(c).customerReturns('cust-131', 90)).toBe(4);
     expect(c.calls[0]!.args).toEqual({ customer: 'cust-131', days: 90 });
+  });
+});
+
+describe('readApprovalStatus (review finding 4)', () => {
+  it('reads the common shapes', () => {
+    expect(readApprovalStatus({ status: 'approved' })).toBe('approved');
+    expect(readApprovalStatus({ approval: { status: 'Rejected' } })).toBe('rejected');
+    expect(readApprovalStatus({ data: { decision: 'denied' } })).toBe('rejected');
+    expect(readApprovalStatus({ status: 'pending' })).toBe('pending');
+    expect(readApprovalStatus({ status: 'weird' })).toBeUndefined();
+    expect(readApprovalStatus({})).toBeUndefined();
   });
 });

@@ -290,6 +290,28 @@ export class McpDeskWorld implements DeskWorld {
     if (!id) throw new WorldError(`teamchat_request_approval returned no approval id: ${JSON.stringify(r).slice(0, 200)}`, { retriable: false });
     return id;
   }
+
+  async getApproval(approvalId: string): Promise<'approved' | 'rejected' | 'pending' | undefined> {
+    let r: unknown;
+    try {
+      r = await this.invoke(['teamchat_get_approval'], { approval_id: approvalId, id: approvalId }, { optional: true });
+    } catch (e) {
+      if (e instanceof WorldError && !e.retriable) return undefined;
+      throw e;
+    }
+    if (r === undefined) return undefined;
+    return readApprovalStatus(r);
+  }
+}
+
+/** The approval's status from any of the shapes a team chat answers with; undefined when it says nothing we know. */
+export function readApprovalStatus(r: unknown): 'approved' | 'rejected' | 'pending' | undefined {
+  const s = (str(r, 'status', 'decision', 'state', 'outcome', 'approval.status', 'approval.decision', 'approval.state',
+    'data.status', 'data.decision', 'data.approval.status', 'data.approval.decision') ?? '').toLowerCase();
+  if (/^(approved?|granted|accepted|yes|ok)$/.test(s)) return 'approved';
+  if (/^(rejected|reject|denied|deny|declined|refused|no)$/.test(s)) return 'rejected';
+  if (/^(pending|open|requested|waiting|awaiting.*|undecided)$/.test(s)) return 'pending';
+  return undefined;
 }
 
 /** "#approvals" ↔ "approvals": the world may name channels either way. */

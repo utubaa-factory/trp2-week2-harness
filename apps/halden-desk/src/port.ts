@@ -28,6 +28,8 @@ export interface DeskWorld {
   replacement(o: { orderId: string; lineId: string; reason?: string; key: string }): Promise<boolean>;
   label(o: { orderId: string; lineId: string; free: boolean; reason?: string; key: string }): Promise<void>;
   requestApproval(o: { channel: string; amountCents: Cents; summary: string; subject?: string; key: string }): Promise<string>;
+  /** The approval's status as the team chat records it; undefined when the world cannot say. */
+  getApproval(approvalId: string): Promise<'approved' | 'rejected' | 'pending' | undefined>;
   /** Post a message in a team channel. */
   post(channel: string, text: string, key: string): Promise<void>;
 }
