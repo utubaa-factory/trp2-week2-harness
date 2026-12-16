@@ -488,3 +488,10 @@ describe('merged and duplicate tickets (review finding 9)', () => {
     expect(world.money()).toHaveLength(1);
   });
 });
+
+test('a gift credit goes to the person who wrote the ticket, with the line (attempt 2, TK-107)', async () => {
+  const d = desk();
+  world.tickets.set('TG', { ticketId: 'TG', text: 'I got a fleece as a gift (order HT-1007) and it is not my style. Can I have the cash back?', customerId: 'cust-recipient' });
+  await d.handle({ request_id: 'g-1', kind: 'ticket.created', virtual_now: NOW, payload: { ticket_id: 'TG' } });
+  expect(world.money()).toEqual([expect.objectContaining({ op: 'credit', amountCents: 8200, customerId: 'cust-recipient', lineId: 'HT-1007-L1' })]);
+});

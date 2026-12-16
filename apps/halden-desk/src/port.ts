@@ -2,7 +2,7 @@ import type { Cents } from './money.ts';
 import type { Facts } from './rules.ts';
 
 /** A help-desk ticket as the desk needs it. */
-export type Ticket = { ticketId: string; text: string; customerEmail?: string; orderId?: string; /** The ticket this one was merged into; the desk works that one, not this. */ mergedInto?: string };
+export type Ticket = { ticketId: string; text: string; customerEmail?: string; orderId?: string; /** The customer id of the person who wrote the ticket. */ customerId?: string; /** The ticket this one was merged into; the desk works that one, not this. */ mergedInto?: string };
 
 export type Order = NonNullable<Facts['order']> & { customerEmail?: string; customerId?: string };
 
@@ -23,7 +23,7 @@ export interface DeskWorld {
   setStatus(ticketId: string, status: TicketStatus, key: string): Promise<void>;
 
   refund(o: { orderId: string; lineId: string; amountCents: Cents; reason?: string; key: string }): Promise<void>;
-  credit(o: { orderId: string; customerEmail?: string; amountCents: Cents; reason?: string; key: string }): Promise<void>;
+  credit(o: { orderId: string; lineId?: string; customerId?: string; customerEmail?: string; amountCents: Cents; reason?: string; key: string }): Promise<void>;
   /** Returns false when the item is out of stock. */
   replacement(o: { orderId: string; lineId: string; reason?: string; key: string }): Promise<boolean>;
   label(o: { orderId: string; lineId: string; free: boolean; reason?: string; key: string }): Promise<void>;

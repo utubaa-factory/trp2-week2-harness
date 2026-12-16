@@ -193,8 +193,10 @@ export class McpDeskWorld implements DeskWorld {
       nonEmpty(str(t, 'text', 'body', 'description', 'message')) ??
       messages.map((m) => str(m, 'text', 'body', 'message') ?? '').filter(Boolean).join('\n\n');
     const customerEmail = emailOf(t);
+    const cust = pick(t, 'customer');
+    const customerId = typeof cust === 'string' && cust && !cust.includes('@') ? cust : str(t, 'customer_id', 'customer.id');
     const orderId = str(t, 'order_id', 'orderId', 'order.id', 'order_number');
-    return { ticketId: str(t, 'ticket_id', 'id') ?? ticketId, text, ...(customerEmail ? { customerEmail } : {}), ...(orderId ? { orderId } : {}), ...(mergedInto ? { mergedInto } : {}) };
+    return { ticketId: str(t, 'ticket_id', 'id') ?? ticketId, text, ...(customerEmail ? { customerEmail } : {}), ...(orderId ? { orderId } : {}), ...(mergedInto ? { mergedInto } : {}), ...(customerId ? { customerId } : {}) };
   }
 
   async getOrder(orderNumber: string): Promise<Order | undefined> {
@@ -251,9 +253,12 @@ export class McpDeskWorld implements DeskWorld {
     });
   }
 
-  async credit(o: { orderId: string; customerEmail?: string; amountCents: Cents; reason?: string; key: string }): Promise<void> {
+  async credit(o: { orderId: string; lineId?: string; customerId?: string; customerEmail?: string; amountCents: Cents; reason?: string; key: string }): Promise<void> {
     await this.invoke(['payments_credit', 'payments_issue_credit', 'payments_store_credit'], {
       order_id: o.orderId,
+      customer: o.customerId ?? o.customerEmail,
+      customer_id: o.customerId,
+      line_id: o.lineId,
       email: o.customerEmail,
       customer_email: o.customerEmail,
       amount: o.amountCents,

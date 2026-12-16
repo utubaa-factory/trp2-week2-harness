@@ -152,13 +152,13 @@ export function createDesk(deps: DeskDeps): Desk {
             await retry(() => world.setStatus(ticketId, "with_person", k("status-with_person")));
             return { status: "handled", summary: `approval request refused (${e.message}); handed to a person, no money moved` };
           }
-          state.savePending({ approvalId, ticketId, orderId: order.orderId, lineId, customerEmail: order.customerEmail, decision: d });
+          state.savePending({ approvalId, ticketId, orderId: order.orderId, lineId, customerEmail: order.customerEmail, customerId: order.customerId, decision: d });
           await retry(() =>
             world.note(ticketId, `Waiting for approval ${approvalId} in ${APPROVALS}: ${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(', ')}).`, k('note-approval')),
           );
           return { status: 'deferred', summary: `waiting for approval of ${fmt(d.amountCents)}` };
         }
-        await pay(ticketId, order.orderId, lineId, order.customerEmail, d, retry);
+        await pay(ticketId, order.orderId, lineId, order.customerEmail, d, retry, order.customerId);
         return { status: 'handled', summary: `${d.kind} of ${fmt(d.amountCents)} (${d.rules.join(', ')})` };
       }
       case 'replacement_then_refund': {
@@ -184,11 +184,12 @@ export function createDesk(deps: DeskDeps): Desk {
     customerEmail: string | undefined,
     d: Extract<Decision, { kind: 'refund' | 'credit' }>,
     retry: <T>(f: () => Promise<T>) => Promise<T>,
+    customerId?: string,
   ): Promise<void> {
     const k = (action: string) => `${ticketId}:${lineId}:${action}`;
     const mk = (action: string) => `order:${orderId}:${lineId}:${action}`;
     if (d.kind === 'refund') await retry(() => world.refund({ orderId, lineId, amountCents: d.amountCents, reason: `Ticket ${ticketId}: refund under Halden returns policy ${d.rules.join(", ")}`, key: mk("refund") }));
-    else await retry(() => world.credit({ orderId, customerEmail, amountCents: d.amountCents, reason: `Ticket ${ticketId}: store credit under Halden returns policy ${d.rules.join(", ")}`, key: mk("credit") }));
+    else await retry(() => world.credit({ orderId, lineId, customerId, customerEmail, amountCents: d.amountCents, reason: `Ticket ${ticketId}: store credit under Halden returns policy ${d.rules.join(", ")}`, key: mk("credit") }));
     if (d.kind === "refund" && policy.refundAnnounceChannel) {
       const channel = policy.refundAnnounceChannel;
       // Best effort: the money has moved, so a failed announcement must not stop the reply.
@@ -270,7 +271,9 @@ export function createDesk(deps: DeskDeps): Desk {
         : (decided.kind === 'refund' || decided.kind === 'credit') && decided.amountCents <= 0
           ? ({ kind: 'handoff', rules: ['R11'], why: 'nothing left to refund on this item (already refunded or credited)' } as Decision)
           : decided;
-      const chosen = { order: order ?? ({ orderId: 'none', lines: [] } as unknown as Order), lineId: pick.lineId ?? 'all', decision };
+      // Store credit goes to the person who wrote in (for a gift, the recipient, not the buyer).
+      const forCredit = order && ticket.customerId ? { ...order, customerId: ticket.customerId } : order;
+      const chosen = { order: forCredit ?? ({ orderId: 'none', lines: [] } as unknown as Order), lineId: pick.lineId ?? 'all', decision };
       state.saveTicketPlan(ticketId, chosen);
       const result = await execute(ticketId, chosen.order, chosen.lineId, chosen.decision, retry);
       state.saveTicketOutcome(ticketId, result);
@@ -322,7 +325,7 @@ export function createDesk(deps: DeskDeps): Desk {
       const k = (action: string) => `${p.ticketId}:${p.lineId}:${action}`;
       let result: DeskResult;
       if (approved && (p.decision.kind === 'refund' || p.decision.kind === 'credit')) {
-        await pay(p.ticketId, p.orderId, p.lineId, p.customerEmail, p.decision, retry);
+        await pay(p.ticketId, p.orderId, p.lineId, p.customerEmail, p.decision, retry, p.customerId);
         result = { status: 'handled', summary: `approved: ${p.decision.kind} of ${fmt(p.decision.amountCents)}` };
       } else {
         await retry(() => world.note(p.ticketId, `Approval ${approvalId} was ${decisionText || 'not approved'}; no money moved. Over to the team.`, k('note-rejected')));

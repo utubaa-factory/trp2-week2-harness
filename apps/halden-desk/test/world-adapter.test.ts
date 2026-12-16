@@ -185,3 +185,16 @@ describe('ticket text (contract guide: always read the top-level text)', () => {
     expect(await new McpDeskWorld(c).getTicket('T1')).toMatchObject({ ticketId: 'T1', text: 'my tent leaks', orderId: 'HO-1' });
   });
 });
+
+describe('payments_credit on Halden (attempt 2: "cannot fill required customer, line_id")', () => {
+  it('sends the customer id and the line', async () => {
+    const spec: ToolSpec = { name: 'payments_credit', inputSchema: { type: 'object', required: ['customer', 'line_id', 'amount', 'reason', 'idempotency_key'], properties: { order_id: { type: 'string' }, customer: { type: 'string' }, line_id: { type: 'string' }, amount: { type: 'integer' }, reason: { type: 'string' }, idempotency_key: { type: 'string' } } } } as ToolSpec;
+    const c = new RecordingClient({ payments_credit: { ok: true } }, [spec]);
+    await new McpDeskWorld(c).credit({ orderId: 'HO-107', lineId: 'L1', customerId: 'cust-107', customerEmail: 'f@x.com', amountCents: 8200, reason: 'R8', key: 'k' });
+    expect(c.calls[0]!.args).toEqual({ order_id: 'HO-107', customer: 'cust-107', line_id: 'L1', amount: 8200, reason: 'R8', idempotency_key: 'k' });
+  });
+  it('reads the customer id of the person who wrote the ticket', async () => {
+    const c = new RecordingClient({ helpdesk_get_ticket: { ticket_id: 'TK-107', text: 'gift fleece', merged_into: '', ticket: { id: 'TK-107', customer: 'cust-107', email: 'f@x.com', order_id: 'HO-107', text: 'gift fleece' } } }, CAPTURED);
+    expect(await new McpDeskWorld(c).getTicket('TK-107')).toMatchObject({ customerId: 'cust-107' });
+  });
+});

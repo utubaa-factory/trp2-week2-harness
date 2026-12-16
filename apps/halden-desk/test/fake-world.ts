@@ -79,7 +79,7 @@ export class FakeDeskWorld implements DeskWorld {
       if (line) line.refundedCents += o.amountCents;
     });
   }
-  async credit(o: { orderId: string; customerEmail?: string; amountCents: number; key: string }) {
+  async credit(o: { orderId: string; lineId?: string; customerId?: string; customerEmail?: string; amountCents: number; key: string }) {
     this.once('credit', o.key, o, () => undefined);
   }
   async replacement(o: { orderId: string; lineId: string; key: string }) {

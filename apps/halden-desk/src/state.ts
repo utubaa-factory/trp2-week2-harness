@@ -5,7 +5,7 @@ import type { Decision } from './rules.ts';
 import type { Order } from './port.ts';
 
 export type DeskResult = { status: 'handled' | 'deferred' | 'rejected'; summary: string };
-export type PendingApproval = { approvalId: string; ticketId: string; orderId: string; lineId: string; customerEmail?: string; decision: Decision };
+export type PendingApproval = { approvalId: string; ticketId: string; orderId: string; lineId: string; customerEmail?: string; customerId?: string; decision: Decision };
 /** What the desk decided for a ticket, saved before the first world write so a re-delivery repeats it. */
 export type TicketPlan = { order: Order; lineId: string; decision: Decision };
 
