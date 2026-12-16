@@ -174,3 +174,36 @@ test('phase 1 asks the suggested questions and learns the approval channel on th
   const policy = JSON.parse(readFileSync(join(dir, 'versions', pid, '1.0.0', 'policy.json'), 'utf8'));
   expect(policy.approvalChannel).toBe('#finance-desk');
 });
+
+test('the channel probe retries an outage, skips an odd refusal, and tries approval-named channels first (review finding 7)', async () => {
+  const { store, world, runner, dir } = setup();
+  let outage = 1;
+  const inner = world.call.bind(world);
+  world.call = async <T,>(tool: string, args: Record<string, unknown>): Promise<T> => {
+    if (tool === 'ask_person' && args.persona_id === 'rosa') {
+      world.calls.push({ tool, args });
+      return { answer: 'Use #ops for chat, and #approvals-desk for sign-off.' } as T;
+    }
+    if (tool === 'teamchat_request_approval') {
+      if (args.channel === '#approvals-desk' && outage-- > 0) {
+        world.calls.push({ tool, args });
+        throw new WorldError('teamchat_request_approval: 503', { retriable: true, status: 503 });
+      }
+      if (args.channel === '#approvals-desk') {
+        world.calls.push({ tool, args });
+        return { approval_id: 'x' } as T;
+      }
+      if (args.channel === '#finance-desk') {
+        world.calls.push({ tool, args });
+        throw new WorldError('teamchat_request_approval: amount_too_small', { retriable: false });
+      }
+    }
+    return inner<T>(tool, args);
+  };
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  const policy = JSON.parse(readFileSync(join(dir, 'versions', pid, '1.0.0', 'policy.json'), 'utf8'));
+  expect(policy.approvalChannel).toBe('#approvals-desk');
+  const probes = world.calls.filter((c) => c.tool === 'teamchat_request_approval').map((c) => c.args.channel);
+  expect(probes.indexOf('#approvals-desk')).toBeLessThan(probes.indexOf('#ops') === -1 ? Infinity : probes.indexOf('#ops'));
+}, 30_000);

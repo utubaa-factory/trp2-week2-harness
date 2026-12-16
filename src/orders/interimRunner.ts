@@ -108,31 +108,43 @@ export class InterimRunner {
    */
   private async learnApprovalChannel(world: WorldClient, o: OrderRow, answers: string[]): Promise<string | undefined> {
     const named = (re?: RegExp) => answers.filter((a) => !re || re.test(a)).flatMap((a) => a.match(/#[a-z0-9][\w-]{0,79}/gi) ?? []);
-    const candidates = [...new Set([...named(/approv/i), ...named(), '#refund-approvals', 'refund-approvals', '#approvals', 'approvals', '#finance', 'finance'])];
+    const all = named();
+    // Names that say "approval" first, then channels named in answers about approvals, then any named, then defaults.
+    const candidates = [...new Set([
+      ...all.filter((c) => /approv/i.test(c)),
+      ...named(/approv/i),
+      ...all,
+      '#refund-approvals', 'refund-approvals', '#approvals', 'approvals', '#finance', 'finance',
+    ])].slice(0, 16);
     const reset = () => world.call('practice_reset', {}).catch((e: unknown) => this.d.log?.('practice_reset failed', { error: String(e) }));
     await reset();
     let found: string | undefined;
+    let maybe: string | undefined; // refused for a reason other than the channel: the channel itself may be fine
     for (const channel of candidates) {
       try {
-        await world.call('teamchat_request_approval', {
+        await withRetry(() => world.call('teamchat_request_approval', {
           channel,
           subject: 'phase-1-channel-check',
           amount: 1,
           reason: 'Phase 1 check on the practice copy: which channel takes approval requests.',
           idempotency_key: `channel-check:${o.order_id}:${channel}`,
-        });
+        }), { deadlineAt: Date.now() + 15_000 });
         found = channel;
         break;
       } catch (e) {
-        if (!(e instanceof WorldError) || !/channel/i.test(e.message)) {
-          this.d.log?.('approval channel check stopped', { channel, error: String(e) });
+        const msg = String(e instanceof Error ? e.message : e);
+        if (e instanceof WorldError && /channel/i.test(msg)) continue;
+        if (e instanceof WorldError && /unknown[_ ]tool|no such tool|not found: teamchat/i.test(msg)) {
+          this.d.log?.('approval channel check stopped: no approval tool', { channel, error: msg });
           break;
         }
+        this.d.log?.('approval channel check: refused for another reason', { channel, error: msg.slice(0, 200) });
+        if (e instanceof WorldError && !e.retriable) maybe ??= channel;
       }
     }
     await reset();
-    this.d.log?.('approval channel', { product_id: o.product_id, found: found ?? null, tried: candidates.length });
-    return found;
+    this.d.log?.('approval channel', { product_id: o.product_id, found: found ?? null, maybe: maybe ?? null, tried: candidates.length });
+    return found ?? maybe;
   }
 
   private policyFile(productId: string, version: string) {
