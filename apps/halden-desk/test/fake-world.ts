@@ -53,7 +53,9 @@ export class FakeDeskWorld implements DeskWorld {
   async findOrdersByEmail(email: string) {
     return [...this.orders.values()].filter((o) => o.customerEmail === email);
   }
+  returnsRefused = false;
   async customerReturns(email: string) {
+    if (this.returnsRefused) throw new WorldError('helpdesk_customer_returns: invalid_input', { retriable: false, status: 400 });
     return this.returns.get(email) ?? 0;
   }
   async reply(ticketId: string, text: string, key: string) {

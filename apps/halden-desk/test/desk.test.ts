@@ -437,3 +437,18 @@ describe('a re-delivered ticket replays the saved decision (review finding 5)', 
     expect(world.money()).toHaveLength(1);
   });
 });
+
+describe('a returns count the world will not give (review finding 6)', () => {
+  test('a refund-shaped ticket goes to a person, no money moves', async () => {
+    world.returnsRefused = true;
+    const r = await ticket(desk(), 'T1', 'Rain jacket from order HT-1001, tags still on, too big. I want my money back.');
+    expect(r.status).toBe('handled');
+    expect(world.money()).toHaveLength(0);
+    expect(world.statuses.get('T1')).toBe('with_person');
+  });
+  test('a ticket declined anyway is still declined', async () => {
+    world.returnsRefused = true;
+    await ticket(desk(), 'T5', 'I changed my mind about the gloves from HT-1005, can I return them?');
+    expect(world.statuses.get('T5')).toBe('solved');
+  });
+});

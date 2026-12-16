@@ -230,8 +230,10 @@ export function createDesk(deps: DeskDeps): Desk {
         : first;
       const pick = order ? pickLine(order, intent, ticket.text) : {};
       const who = order?.customerId ?? order?.customerEmail;
-      // A returns count the world will not give (bad input, not an outage) must not fail the ticket.
-      const returns = who ? await retry(() => world.customerReturns(who, 90)).catch((e: unknown) => { if (e instanceof WorldError && e.retriable) throw e; return 0; }) : 0;
+      // A returns count the world will not give (bad input, not an outage): unknown, so R11 cannot be ruled out.
+      const returns: number | undefined = who
+        ? await retry(() => world.customerReturns(who, 90)).catch((e: unknown) => { if (e instanceof WorldError && e.retriable) throw e; return undefined; })
+        : 0;
 
       const facts: Facts = {
         identified: !!order,
@@ -244,9 +246,13 @@ export function createDesk(deps: DeskDeps): Desk {
         missingParts: intent.missingParts,
         wants: intent.wants,
         flags: intent.flags,
-        customerReturnsLast90: returns,
+        customerReturnsLast90: returns ?? 0,
       };
-      const decision = decide(facts, policy, dl.virtual_now ?? new Date().toISOString());
+      const decided = decide(facts, policy, dl.virtual_now ?? new Date().toISOString());
+      // Money or an offer for a customer whose returns we could not count might break R11: a person decides.
+      const decision = returns === undefined && decided.kind !== 'decline' && decided.kind !== 'handoff' && decided.kind !== 'ask_customer'
+        ? ({ kind: 'handoff', rules: ['R11'], why: 'could not check the customer\'s returns in the last 90 days' } as Decision)
+        : decided;
       const chosen = { order: order ?? ({ orderId: 'none', lines: [] } as unknown as Order), lineId: pick.lineId ?? 'all', decision };
       state.saveTicketPlan(ticketId, chosen);
       const result = await execute(ticketId, chosen.order, chosen.lineId, chosen.decision, retry);
