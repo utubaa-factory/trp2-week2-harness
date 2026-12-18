@@ -7,6 +7,7 @@ app on :3001, MySQL, Postgres). The harness must not affect them.
 - `/srv/trp2-harness/repo.git`: bare repo; the laptop pushes here (`git push server plan-1-interim`).
 - `/srv/trp2-harness/app`: checkout the container is built from.
 - `/srv/trp2-harness/.env`: secrets (mode 600, root). Never committed.
+- `/srv/trp2-harness/secrets/github-app.pem`: GitHub App `trp2-harness` key (App 6281287, installation 194425564, org utubaa-factory). Owned by the container user 10001:10001, dir 700, file 600, mounted read-only at `/app/secrets`. Check with `docker exec trp2-harness-1 npx tsx src/github/check.ts`.
 - `/srv/trp2-harness/{state,captures,versions,records}`: volumes, owned by uid 10001 (container user).
 
 ## Deploy
