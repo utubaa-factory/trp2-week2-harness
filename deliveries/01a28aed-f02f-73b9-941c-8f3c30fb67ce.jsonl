@@ -1,0 +1,2 @@
+{"request_id":"CK-2","product_id":"contract-check-shop-212d91","kind":"ticket.created","version":"1.1.0","status":"deferred","virtual_now":"2026-01-05T09:04:00Z","received_at":"2026-12-18T20:54:25.800Z","latency_ms":50015}
+{"request_id":"schedule-1","product_id":"contract-check-shop-212d91","kind":"schedule.daily_summary","version":"1.1.0","status":"deferred","virtual_now":"2026-01-05T09:04:00Z","received_at":"2026-12-18T20:54:25.827Z","latency_ms":50012}

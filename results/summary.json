@@ -1,0 +1,542 @@
+{
+  "generated_from": [
+    "deliveries/*.jsonl",
+    "ledger/orders.jsonl"
+  ],
+  "runs": [
+    {
+      "run_id": "01a27bd2-242e-76e3-b373-395f3c684cdd",
+      "product_id": "contract-check-shop-25b47a",
+      "scenario": "factory-contract-check",
+      "deliveries": 1,
+      "by_kind": {
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "rejected": 1
+      },
+      "by_version": {
+        "1.0.0": 1
+      },
+      "latency_ms": {
+        "p50": 20,
+        "p95": 20,
+        "max": 20
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a27bd2-242e-76e3-b373-395f3c684cdd",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 32867",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a27bd2-242e-76e3-b373-395f3c684cdd",
+          "kind": "change",
+          "state": "failed",
+          "note": "could not read a policy change from the change order",
+          "version": null
+        }
+      ]
+    },
+    {
+      "run_id": "01a27be8-20bb-7393-87f2-bc97bd587155",
+      "product_id": "contract-check-shop-de2ff9",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 2,
+        "rejected": 1
+      },
+      "by_version": {
+        "1.0.0": 1,
+        "1.1.0": 2
+      },
+      "latency_ms": {
+        "p50": 823,
+        "p95": 851,
+        "max": 851
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a27be8-20bb-7393-87f2-bc97bd587155",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 38231",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a27be8-20bb-7393-87f2-bc97bd587155",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27bf3-07c0-71bc-87d0-d2b4159e529a",
+      "product_id": "contract-check-shop-e6b117",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 3
+      },
+      "by_version": {
+        "1.0.0": 1,
+        "1.1.0": 2
+      },
+      "latency_ms": {
+        "p50": 1061,
+        "p95": 1505,
+        "max": 1505
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a27bf3-07c0-71bc-87d0-d2b4159e529a",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 42757",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a27bf3-07c0-71bc-87d0-d2b4159e529a",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27bfd-8c44-714e-80ed-02ba2d92b90e",
+      "product_id": "contract-check-shop-783837",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 3
+      },
+      "by_version": {
+        "1.0.0": 2,
+        "1.1.0": 1
+      },
+      "latency_ms": {
+        "p50": 605,
+        "p95": 844,
+        "max": 844
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a27bfd-8c44-714e-80ed-02ba2d92b90e",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 34351",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a27bfd-8c44-714e-80ed-02ba2d92b90e",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27d30-3457-70f1-b0e5-39d18fb4843a",
+      "product_id": "halden-trail-e80646",
+      "scenario": "halden-trail",
+      "deliveries": 20,
+      "by_kind": {
+        "ticket.created": 16,
+        "refund.settled": 4
+      },
+      "by_status": {
+        "handled": 20
+      },
+      "by_version": {
+        "1.0.0": 1,
+        "1.1.0": 19
+      },
+      "latency_ms": {
+        "p50": 508,
+        "p95": 863,
+        "max": 1543
+      },
+      "orders": [
+        {
+          "order_id": "halden-order-1@01a27d30-3457-70f1-b0e5-39d18fb4843a",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 42033",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "halden-change-1@01a27d30-3457-70f1-b0e5-39d18fb4843a",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27d9b-73e8-7059-adf9-b18ae8b4159b",
+      "product_id": "contract-check-shop-69c131",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 3
+      },
+      "by_version": {
+        "1.0.0": 1,
+        "1.1.0": 2
+      },
+      "latency_ms": {
+        "p50": 853,
+        "p95": 3143,
+        "max": 3143
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a27d9b-73e8-7059-adf9-b18ae8b4159b",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 43151",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a27d9b-73e8-7059-adf9-b18ae8b4159b",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27dbb-1e95-717c-99db-6f5e238e4de7",
+      "product_id": "contract-check-shop-f1f6a2",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 3
+      },
+      "by_version": {
+        "1.0.0": 2,
+        "1.1.0": 1
+      },
+      "latency_ms": {
+        "p50": 666,
+        "p95": 1683,
+        "max": 1683
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a27dbb-1e95-717c-99db-6f5e238e4de7",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 44563",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a27dbb-1e95-717c-99db-6f5e238e4de7",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27dcb-29c6-737f-8681-1dae08733610",
+      "product_id": "contract-check-shop-1cfe33",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 3
+      },
+      "by_version": {
+        "1.0.0": 2,
+        "1.1.0": 1
+      },
+      "latency_ms": {
+        "p50": 3098,
+        "p95": 3115,
+        "max": 3115
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a27dcb-29c6-737f-8681-1dae08733610",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 46567",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a27dcb-29c6-737f-8681-1dae08733610",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27dcc-86e5-73fb-86ea-34ee52d44ee9",
+      "product_id": "halden-trail-b6d5e3",
+      "scenario": "halden-trail",
+      "deliveries": 71,
+      "by_kind": {
+        "ticket.created": 46,
+        "refund.settled": 20,
+        "approval.decided": 5
+      },
+      "by_status": {
+        "handled": 64,
+        "deferred": 7
+      },
+      "by_version": {
+        "1.0.0": 34,
+        "1.1.0": 37
+      },
+      "latency_ms": {
+        "p50": 606,
+        "p95": 3073,
+        "max": 17779
+      },
+      "orders": [
+        {
+          "order_id": "halden-order-1@01a27dcc-86e5-73fb-86ea-34ee52d44ee9",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 39917",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "halden-change-1@01a27dcc-86e5-73fb-86ea-34ee52d44ee9",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27e05-e3d7-705e-9289-cc7ef8b922d3",
+      "product_id": "contract-check-shop-58bce5",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 3
+      },
+      "by_version": {
+        "1.0.0": 1,
+        "1.1.0": 2
+      },
+      "latency_ms": {
+        "p50": 4444,
+        "p95": 11105,
+        "max": 11105
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a27e05-e3d7-705e-9289-cc7ef8b922d3",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 39009",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a27e05-e3d7-705e-9289-cc7ef8b922d3",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a27e0c-e801-755f-a830-c45cccb12aff",
+      "product_id": "halden-trail-41ae2d",
+      "scenario": "halden-trail",
+      "deliveries": 72,
+      "by_kind": {
+        "ticket.created": 47,
+        "refund.settled": 20,
+        "approval.decided": 5
+      },
+      "by_status": {
+        "handled": 65,
+        "deferred": 7
+      },
+      "by_version": {
+        "1.0.0": 35,
+        "1.1.0": 37
+      },
+      "latency_ms": {
+        "p50": 2045,
+        "p95": 13921,
+        "max": 38546
+      },
+      "orders": [
+        {
+          "order_id": "halden-order-1",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 46805",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "halden-change-1",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a28932-a1f7-75f7-af44-bd56ff8fda89",
+      "product_id": "contract-check-shop-90af69",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 3
+      },
+      "by_version": {
+        "1.0.0": 1,
+        "1.1.0": 2
+      },
+      "latency_ms": {
+        "p50": 841,
+        "p95": 1373,
+        "max": 1373
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a28932-a1f7-75f7-af44-bd56ff8fda89",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 41937",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a28932-a1f7-75f7-af44-bd56ff8fda89",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a28aed-f02f-73b9-941c-8f3c30fb67ce",
+      "product_id": "contract-check-shop-212d91",
+      "scenario": "factory-contract-check",
+      "deliveries": 2,
+      "by_kind": {
+        "ticket.created": 1,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "deferred": 2
+      },
+      "by_version": {
+        "1.1.0": 2
+      },
+      "latency_ms": {
+        "p50": 50012,
+        "p95": 50015,
+        "max": 50015
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1@01a28aed-f02f-73b9-941c-8f3c30fb67ce",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 38523",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1@01a28aed-f02f-73b9-941c-8f3c30fb67ce",
+          "kind": "change",
+          "state": "failed",
+          "note": "report_change_live: MCP error -32001: Request timed out",
+          "version": null
+        }
+      ]
+    },
+    {
+      "run_id": "01a28afc-8314-70e0-a98c-a1f3ca1ab60d",
+      "product_id": "contract-check-shop-11890b",
+      "scenario": "factory-contract-check",
+      "deliveries": 3,
+      "by_kind": {
+        "ticket.created": 2,
+        "schedule.daily_summary": 1
+      },
+      "by_status": {
+        "handled": 3
+      },
+      "by_version": {
+        "1.0.0": 1,
+        "1.1.0": 2
+      },
+      "latency_ms": {
+        "p50": 458,
+        "p95": 567,
+        "max": 567
+      },
+      "orders": [
+        {
+          "order_id": "check-order-1",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 40639",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "check-change-1",
+          "kind": "change",
+          "state": "failed",
+          "note": "report_change_live: MCP error -32001: Request timed out",
+          "version": null
+        }
+      ]
+    }
+  ]
+}

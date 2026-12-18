@@ -1,0 +1,3 @@
+{"request_id":"CK-1","product_id":"contract-check-shop-11890b","kind":"ticket.created","version":"1.0.0","status":"handled","virtual_now":"2026-01-05T09:01:30Z","received_at":"2026-12-18T21:09:44.141Z","latency_ms":567}
+{"request_id":"CK-2","product_id":"contract-check-shop-11890b","kind":"ticket.created","version":"1.1.0","status":"handled","virtual_now":"2026-01-05T09:03:00Z","received_at":"2026-12-18T21:09:51.034Z","latency_ms":458}
+{"request_id":"schedule-1","product_id":"contract-check-shop-11890b","kind":"schedule.daily_summary","version":"1.1.0","status":"handled","virtual_now":"2026-01-05T09:04:00Z","received_at":"2026-12-18T21:10:09.547Z","latency_ms":137}
