@@ -34,7 +34,7 @@ Cost was not measured, because no model gateway was used. [runs/halden-1.md](run
 
 **The change order went live during traffic.** In attempts 2 and 3 the deliveries are split between 1.0.0 and 1.1.0, and each one is attributed to exactly one version.
 
-**Attempt 1 is missing rows.** Sim Hours graded 48 cases, but only 20 rows were recorded. The first ~6 minutes of tickets failed with HTTP 500, and at that time failed deliveries were not written to the record. Commit `9c84bad` now records them with `status: error`.
+**Attempt 1 is missing rows.** Sim Hours graded 48 cases, but only 20 rows were recorded. The first ~6 minutes of tickets failed with HTTP 500, and at that time failed deliveries were not written to the record. Commit `d9e1ff1` now records them with `status: error`.
 
 **The 7 deferred deliveries per run** are answers given before the deadline guard while the desk kept working. Attempt 3 still scored 48 of 48 for availability and 48 of 48 for exactly once.
 
@@ -47,7 +47,7 @@ Cost was not measured, because no model gateway was used. [runs/halden-1.md](run
 
 What the low scores were:
 - **15 Dec (0, 50, 89):** the first wiring runs.
-- **`01a28aed` (54, 18 Dec):** Sim Hours calls hung for 60 s. `report_change_live` was never retried, and the old version was stopped while two deliveries were still running on it. Fixed in `9fb35c8`: a per-call timeout with retries, and the old version drains in the background.
+- **`01a28aed` (54, 18 Dec):** Sim Hours calls hung for 60 s. `report_change_live` was never retried, and the old version was stopped while two deliveries were still running on it. Fixed in `28d8c6d`: a per-call timeout with retries, and the old version drains in the background.
 - **`01a28afc` (100, 18 Dec), the re-check after that fix:** `report_change_live` still got no answer from Sim Hours. Every try timed out until our 150 s window ran out, and the run had already closed 24 s after the change order. So the run scored 100, but the change order is marked `failed` in [ledger/orders.jsonl](ledger/orders.jsonl). We report it as recorded.
 
 ### All runs: delivery figures (generated)

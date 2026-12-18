@@ -5,7 +5,7 @@ reported to Sim Hours (`mark_build_complete` for a new product, `report_change_l
 
 Until 2026-12-18 the release named the harness repo and commit (the desks were hand-written, so the harness commit is the app's code).
 The harness repo is published as [utubaa-factory/trp2-week2-harness](https://github.com/utubaa-factory/trp2-week2-harness); every harness commit named below is in it with the same id (see CLAIMS.md G4).
-From commit `5f1bf93` each build has its own product repo in `utubaa-factory`, and the release names that repo and the commit that recorded the stage.
+From commit `e7cbc89` each build has its own product repo in `utubaa-factory`, and the release names that repo and the commit that recorded the stage.
 
 | Run | Order | Product | Version | Repo | Commit | State | Reported at (UTC) |
 |---|---|---|---|---|---|---|---|

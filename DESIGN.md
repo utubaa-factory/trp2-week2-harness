@@ -73,7 +73,7 @@ Every desk call that changes something carries a deterministic idempotency key, 
 1. If `(product, request)` already has a stored answer, return it. If the same request is in flight, join it rather than run it again.
 2. Otherwise read the live pointer **once**, synchronously, and forward to that version. Store the answer and the serving version, append a line to `deliveries/<run>.jsonl`, and answer.
 3. **Deadline guard:** an app that hasn't answered by the guard time gets `deferred`. That answer is stored, so a retry gets the same answer, and the app's own idempotency keeps any late side effects single.
-4. **Failures:** an app that errors (down, HTTP 500) is *not* stored, so Sim Hours's retry of the same request can succeed. Since commit `9c84bad`, the failure is still written to `deliveries/` with `status: error`.
+4. **Failures:** an app that errors (down, HTTP 500) is *not* stored, so Sim Hours's retry of the same request can succeed. Since commit `d9e1ff1`, the failure is still written to `deliveries/` with `status: error`.
 
 Because the pointer is read once per request and all versions of a product share their state directory, each request is served by exactly one version. A pending approval made by 1.0.0 is finished by 1.1.0. `test/traffic.test.ts` switches versions under load: every delivery is answered once, by exactly one version.
 
