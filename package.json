@@ -10,7 +10,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "tsx src/main.ts"
+    "start": "tsx src/main.ts",
+    "gh:check": "tsx src/github/check.ts"
   },
   "engines": {
     "node": ">=24"

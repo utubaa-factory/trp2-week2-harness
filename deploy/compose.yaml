@@ -23,6 +23,7 @@ services:
       - /srv/trp2-harness/captures:/app/captures
       - /srv/trp2-harness/versions:/app/versions
       - /srv/trp2-harness/records:/app/records
+      - /srv/trp2-harness/secrets:/app/secrets:ro
     mem_limit: 4g
     cpus: 3
     restart: unless-stopped
