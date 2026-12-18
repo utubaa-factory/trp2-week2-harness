@@ -112,6 +112,22 @@ test('a change order builds v1.1.0 beside the live one, switches and reports it 
   expect(sup.running()).toEqual([`${pid}@1.1.0`]);
 });
 
+test('a change is reported live while the old version still drains a delivery, then the old version retires (rehearsal 01a28aed)', async () => {
+  const { store, registry, world, runner } = setup();
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  store.submit({ ...newOrder, order_id: 'chg-1', kind: 'change', product_id: pid, request_text: 'The approval limit drops to $150.' });
+  registry.begin(pid, '1.0.0'); // a delivery still running on the old version
+  const run = runner.run('chg-1');
+  const until = Date.now() + 900; // drainMs is 1000 in setup()
+  while (world.count('report_change_live') === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+  expect(world.count('report_change_live')).toBe(1);
+  expect(sup.running()).toContain(`${pid}@1.0.0`);
+  registry.end(pid, '1.0.0');
+  await run;
+  expect(sup.running()).toEqual([`${pid}@1.1.0`]);
+});
+
 test('after a restart, restoreLive starts each live version again with the latest world tokens', async () => {
   const { store, registry, runner, dir } = setup();
   const pid = store.submit(newOrder).out.product_id;

@@ -31,6 +31,10 @@ beforeAll(async () => {
         ? { isError: true, content: [{ type: 'text', text: '503 Service Unavailable: help desk is down' }] }
         : { content: [{ type: 'text', text: '{"done":true}' }] };
     });
+    mcp.registerTool('hangs', { inputSchema: {} }, async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return { content: [{ type: 'text', text: '{"late":true}' }] };
+    });
     mcp.registerTool('refuses', { inputSchema: {} }, async () => ({
       isError: true,
       content: [{ type: 'text', text: 'refund exceeds remaining paid amount' }],
@@ -103,4 +107,15 @@ test('withRetry does not retry a non-retriable error', async () => {
     { deadlineAt: Date.now() + 5000, baseMs: 10 },
   ).catch(() => undefined);
   expect(n).toBe(1);
+});
+
+test('a hung call fails fast as a retriable error when timeoutMs is set', async () => {
+  const c = new McpWorldClient(url, 't', { timeoutMs: 300 });
+  const started = Date.now();
+  const e = (await c.call('hangs', {}).catch((x) => x)) as WorldError;
+  expect(Date.now() - started).toBeLessThan(2000);
+  expect(e).toBeInstanceOf(WorldError);
+  expect(e.retriable).toBe(true);
+  expect(await c.call('helpdesk_get_ticket', { ticket_id: 'T2' })).toEqual({ ticket_id: 'T2', subject: 'hi' });
+  await c.close();
 });

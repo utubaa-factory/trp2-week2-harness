@@ -35,7 +35,8 @@ export class McpWorldClient implements WorldClient {
   private client?: Client;
   private connecting?: Promise<Client>;
 
-  constructor(private mcpUrl: string, private token: string) {}
+  /** timeoutMs: longest wait for one call (SDK default 60 s); a hang then fails as a retriable error, leaving time to retry. */
+  constructor(private mcpUrl: string, private token: string, private o: { timeoutMs?: number } = {}) {}
 
   private async connect(): Promise<Client> {
     if (this.client) return this.client;
@@ -56,7 +57,7 @@ export class McpWorldClient implements WorldClient {
     let res: Awaited<ReturnType<Client['callTool']>>;
     try {
       const c = await this.connect();
-      res = await c.callTool({ name: tool, arguments: args });
+      res = await c.callTool({ name: tool, arguments: args }, undefined, this.o.timeoutMs ? { timeout: this.o.timeoutMs } : undefined);
     } catch (e) {
       // Transport or protocol failure: drop the session so the next call reconnects.
       const old = this.client;

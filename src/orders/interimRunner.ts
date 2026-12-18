@@ -111,7 +111,7 @@ export class InterimRunner {
   }
 
   private retry<T>(fn: () => Promise<T>): Promise<T> {
-    return withRetry(fn, { deadlineAt: Date.now() + 60_000 });
+    return withRetry(fn, { deadlineAt: Date.now() + 150_000 }); // world calls time out at 20 s, so a hang still leaves several retries
   }
 
   /** commit_sha only when it is a real hex sha (the world refuses anything else). */
@@ -378,7 +378,8 @@ export class InterimRunner {
     const version = nextVersion(live.version);
     this.d.store.setState(o.order_id, 'deploying', { stage: `start ${version} beside ${live.version}` });
     const port = await this.startVersion(o, version, policy);
-    await this.d.registry.switchLive(o.product_id, version, port);
+    // The pointer moves at once; the old version drains in the background so reporting never waits on it.
+    const retired = this.d.registry.switchLive(o.product_id, version, port).catch((e: unknown) => this.d.log?.('retire failed', { product_id: o.product_id, error: String(e).slice(0, 200) }));
     const recorded = await this.record(o, 'change', `Change ${version}`, `Change from ${live.version} to ${version}.`, {
       [`policy/${version}.json`]: JSON.stringify(policy, null, 2),
       [`changes/${version}.md`]: `# Change ${version}\n\n## Request\n\n${o.request_text ?? ''}\n\n## Policy diff (${source})\n\n\`\`\`json\n${JSON.stringify(diff, null, 2)}\n\`\`\`\n`,
@@ -390,6 +391,7 @@ export class InterimRunner {
       this.d.store.setState(o.order_id, "deploying", { release });
     }
     this.d.store.setState(o.order_id, 'live', { stage: 'live', note: `version ${version} live; ${live.version} draining` });
+    await retired;
   }
 }
 

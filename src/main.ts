@@ -26,7 +26,7 @@ const VERSION = '0.2.0';
 const db = openDb(join(cfg.stateDir, 'harness.sqlite'));
 const store = new OrderStore(db);
 const supervisor = new Supervisor((line) => process.stdout.write(line + '\n'));
-const registry = new Registry(db, { onRetire: (p, v) => supervisor.stop(p, v), drainMs: 30_000 });
+const registry = new Registry(db, { onRetire: (p, v) => supervisor.stop(p, v), drainMs: deliveryDeadlineMs + 15_000 }) // never stop a version while a delivery on it can still finish;
 const channel = new TrafficChannel(db, registry, {
   recordsDir: cfg.recordsDir,
   deadlineMs: deliveryDeadlineMs,
@@ -39,7 +39,7 @@ const factoryWorld = (o: OrderRow): WorldClient => {
   if (!o.world) throw new Error(`order ${o.order_id} carries no world credentials`);
   const k = `${o.world.mcp_url}\u0000${o.world.factory_token}`;
   let c = worlds.get(k);
-  if (!c) worlds.set(k, (c = new McpWorldClient(o.world.mcp_url, o.world.factory_token)));
+  if (!c) worlds.set(k, (c = new McpWorldClient(o.world.mcp_url, o.world.factory_token, { timeoutMs: 20_000 })));
   return c;
 };
 

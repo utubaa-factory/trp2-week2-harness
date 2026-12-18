@@ -23,7 +23,7 @@ const trace = (rec: Record<string, unknown>) => {
     // diagnostics only
   }
 };
-const mcp = new McpWorldClient(need('WORLD_MCP_URL'), need('APP_TOKEN'));
+const mcp = new McpWorldClient(need('WORLD_MCP_URL'), need('APP_TOKEN'), { timeoutMs: 15_000 });
 const world: WorldClient = {
   async call<T>(tool: string, args: Record<string, unknown>): Promise<T> {
     try {
