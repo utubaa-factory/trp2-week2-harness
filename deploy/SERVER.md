@@ -4,7 +4,7 @@ The host also runs production apps (restaurant platform, invoice app, a Next.js 
 app on :3001, MySQL, Postgres). The harness must not affect them.
 
 ## Layout
-- `/srv/trp2-harness/repo.git`: bare repo; the laptop pushes here (`git push server plan-1-interim`).
+- `/srv/trp2-harness/repo.git`: bare repo; the laptop pushes here (`git push server main`). `main` is the published branch (github.com/utubaa-factory/trp2-week2-harness); `plan-1-interim` is the pre-publication history, kept unchanged. Publish with `ssh root@156.67.103.57 sh /srv/trp2-harness/app/deploy/push-github.sh`.
 - `/srv/trp2-harness/app`: checkout the container is built from.
 - `/srv/trp2-harness/.env`: secrets (mode 600, root). Never committed.
 - `/srv/trp2-harness/secrets/github-app.pem`: GitHub App `trp2-harness` key (App 6281287, installation 194425564, org utubaa-factory). Owned by the container user 10001:10001, dir 700, file 600, mounted read-only at `/app/secrets`. Check with `docker exec trp2-harness-1 npx tsx src/github/check.ts`.
