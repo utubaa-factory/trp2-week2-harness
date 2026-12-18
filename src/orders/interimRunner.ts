@@ -30,7 +30,28 @@ export type RunnerDeps = {
   log?: (msg: string, extra?: Record<string, unknown>) => void;
   /** The product repo (GitHub App). Optional and never a gate: without it, or on failure, releases name the harness repo. */
   ledger?: ProductLedger;
+  /** Clients that need their own desk, questions and policy. An order matching none gets the Halden desk. */
+  profiles?: ClientProfile[];
 };
+
+/**
+ * What differs per client: the desk app, the discovery questions, the first policy and the
+ * read-only facts recorded in phase 1. A profile's change orders ship as a new version carrying the
+ * request text; the Halden change parser is used only for orders that match no profile.
+ */
+export type ClientProfile = {
+  name: string;
+  match: (o: OrderRow) => boolean;
+  app: { dir: string; entry: string };
+  questions: { byRole: Array<{ match: RegExp; questions: string[] }>; generic: string };
+  initialPolicy: Record<string, unknown> & { version: string };
+  /** Read-only tools called once on the practice copy in phase 1; their answers go to conversations/<pid>/<order>.facts.jsonl. */
+  readTools?: string[];
+  /** Channels the client's brief names, tried after the ones the people named and before the defaults. */
+  approvalChannels?: string[];
+};
+
+type AnyPolicy = Record<string, unknown> & { version: string };
 
 type Persona = { id: string; role: string; suggested: string[] };
 
@@ -127,6 +148,7 @@ export class InterimRunner {
       ...all.filter((c) => /approv/i.test(c)),
       ...named(/approv/i),
       ...all,
+      ...(this.profileOf(o)?.approvalChannels ?? []),
       '#refund-approvals', 'refund-approvals', '#approvals', 'approvals', '#finance', 'finance',
     ].flatMap((c) => { const b = c.replace(/^#/, ''); return [b, `#${b}`]; }))].slice(0, 16); // guide: names go without #
     const reset = () => world.call('practice_reset', {}).catch((e: unknown) => this.d.log?.('practice_reset failed', { error: String(e) }));
@@ -188,6 +210,23 @@ export class InterimRunner {
     }
   }
 
+  private profileOf(o: OrderRow): ClientProfile | undefined {
+    return this.d.profiles?.find((p) => p.match(o));
+  }
+
+  /** Read-only facts of the world (cutoffs and the like), recorded for the build. Failures are logged, never fatal. */
+  private async recordFacts(world: WorldClient, o: OrderRow, tools: string[]): Promise<void> {
+    const file = join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.facts.jsonl`);
+    for (const tool of tools) {
+      try {
+        const result = await withRetry(() => world.call(tool, {}), { deadlineAt: Date.now() + 15_000 });
+        appendJsonl(file, { at: new Date().toISOString(), tool, result: JSON.stringify(result).slice(0, 40_000) });
+      } catch (e) {
+        this.d.log?.('fact not read', { tool, error: String(e).slice(0, 200) });
+      }
+    }
+  }
+
   private policyFile(productId: string, version: string) {
     return join(this.d.dirs.versions, productId, version, 'policy.json');
   }
@@ -201,7 +240,7 @@ export class InterimRunner {
       const o = this.d.store.latestWithWorld(p.product_id);
       if (!o) continue;
       try {
-        const policy = JSON.parse(readFileSync(this.policyFile(p.product_id, p.live_version), 'utf8')) as PolicyConfig;
+        const policy = JSON.parse(readFileSync(this.policyFile(p.product_id, p.live_version), 'utf8')) as AnyPolicy;
         const port = await this.startVersion(o, p.live_version, policy);
         this.d.registry.setLive(p.product_id, p.live_version, port);
         this.d.log?.('restored live version', { product_id: p.product_id, version: p.live_version, port });
@@ -211,7 +250,8 @@ export class InterimRunner {
     }
   }
 
-  private async startVersion(o: OrderRow, version: string, policy: PolicyConfig): Promise<number> {
+  private async startVersion(o: OrderRow, version: string, policy: AnyPolicy | PolicyConfig): Promise<number> {
+    const app = this.profileOf(o)?.app ?? this.d.app;
     const file = this.policyFile(o.product_id, version);
     mkdirSync(join(this.d.dirs.versions, o.product_id, version), { recursive: true });
     writeFileSync(file, JSON.stringify(policy, null, 2));
@@ -219,8 +259,8 @@ export class InterimRunner {
     const { port } = await this.d.supervisor.start({
       productId: o.product_id,
       version,
-      dir: this.d.app.dir,
-      entry: this.d.app.entry,
+      dir: app.dir,
+      entry: app.entry,
       env: {
         ...this.d.appEnv,
         WORLD_MCP_URL: o.world?.mcp_url ?? '',
@@ -241,11 +281,14 @@ export class InterimRunner {
     const view = await this.retry(() => world.call('view', {}));
     appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.view.jsonl`), { at: new Date().toISOString(), order_id: o.order_id, view: JSON.stringify(view).slice(0, 40_000) });
     const personas = personasFrom(view);
+    const profile = this.profileOf(o);
+    const byRole = profile?.questions.byRole ?? QUESTIONS_BY_ROLE;
+    const generic = profile?.questions.generic ?? GENERIC_QUESTION;
     let asked = 0;
     const answers: string[] = [];
     const qa: string[] = [];
     for (const p of personas) {
-      const own = QUESTIONS_BY_ROLE.find((r) => r.match.test(p.role))?.questions ?? [GENERIC_QUESTION];
+      const own = byRole.find((r) => r.match.test(p.role))?.questions ?? [generic];
       const qs = [...p.suggested, ...own.filter((q) => !p.suggested.includes(q))];
       for (const question of qs) {
         if (asked >= MAX_QUESTIONS) break;
@@ -266,21 +309,23 @@ export class InterimRunner {
     }
 
     await this.readPolicyPages(world, o);
+    if (profile?.readTools?.length) await this.recordFacts(world, o, profile.readTools);
     await this.record(o, 'discovery', 'Discovery: questions and answers', `${asked} questions to ${personas.length} people.`, {
       'discovery/questions.md': `# Discovery for ${o.product_id}\n\n${qa.join('\n')}`,
     });
     this.d.store.setState(o.order_id, 'deploying', { stage: 'start 1.0.0', note: `${asked} questions asked` });
     const version = '1.0.0';
     const approvalChannel = await this.learnApprovalChannel(world, o, answers);
-    const policy: PolicyConfig = { ...POLICY_V1, ...(approvalChannel ? { approvalChannel } : {}) };
+    const policy: AnyPolicy | PolicyConfig = { ...(profile?.initialPolicy ?? POLICY_V1), ...(approvalChannel ? { approvalChannel } : {}) };
     const port = await this.startVersion(o, version, policy);
     await this.d.registry.switchLive(o.product_id, version, port);
-    const recorded = await this.record(o, 'build', `Build ${version}`, 'Hand-written refund desk (apps/halden-desk) with policy v1.', {
+    const deskName = profile ? `hand-written ${profile.name} desk (${profile.app.dir.split(/[\\/]/).slice(-2).join('/')}), policy ${policy.version}` : 'hand-written refund desk (apps/halden-desk), policy v1';
+    const recorded = await this.record(o, 'build', `Build ${version}`, `${deskName[0]!.toUpperCase()}${deskName.slice(1)}.`, {
       [`policy/${version}.json`]: JSON.stringify(policy, null, 2),
       'README.md': [
         `# ${o.product_id}`,
         '',
-        `Refund desk for ${o.client_name ?? o.product_id}, built and deployed by the trp2 harness.`,
+        `Desk for ${o.client_name ?? o.product_id}, deployed by the trp2 harness: ${deskName}.`,
         '',
         `- Live version: ${version}`,
         `- Policy: policy/${version}.json`,
@@ -296,7 +341,7 @@ export class InterimRunner {
       repo_url: this.repoUrl(recorded),
       ...this.sha(recorded),
       ...this.publicUrls(o.product_id),
-      notes: 'Interim: hand-written refund desk (apps/halden-desk), policy v1. Plan 2 rebuilds it through the factory.',
+      notes: `Interim: ${deskName}. Plan 2 rebuilds it through the factory.`,
     };
     if (!this.d.store.get(o.order_id)?.release) {
       // Call first, record after: a lost record repeats the call (the world dedupes), a record before a failed call would skip it forever.
@@ -312,8 +357,15 @@ export class InterimRunner {
     if (!live) throw new Error(`product ${o.product_id} has no live version to change`);
     this.d.store.setState(o.order_id, 'building', { stage: 'policy diff' });
 
-    const current = JSON.parse(readFileSync(this.policyFile(o.product_id, live.version), 'utf8')) as PolicyConfig;
-    const { policy, diff, source } = await changeDiff(o.request_text ?? '', current, this.d.llm);
+    const profile = this.profileOf(o);
+    const current = JSON.parse(readFileSync(this.policyFile(o.product_id, live.version), 'utf8')) as AnyPolicy;
+    const { policy, diff, source } = profile
+      ? {
+          policy: { ...current, changeRequests: [...((current.changeRequests as string[] | undefined) ?? []), o.request_text ?? ''] } as AnyPolicy,
+          diff: { changeRequest: o.request_text ?? '' } as Record<string, unknown>,
+          source: 'recorded',
+        }
+      : await changeDiff(o.request_text ?? '', current as unknown as PolicyConfig, this.d.llm);
     appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), {
       at: new Date().toISOString(),
       order_id: o.order_id,

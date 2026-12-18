@@ -9,7 +9,8 @@ import { OrderStore, type OrderRow } from './orders/store.ts';
 import { Registry } from './deploy/registry.ts';
 import { Supervisor } from './deploy/supervisor.ts';
 import { TrafficChannel } from './traffic/channel.ts';
-import { InterimRunner } from './orders/interimRunner.ts';
+import { InterimRunner, type ClientProfile } from './orders/interimRunner.ts';
+import { LARKSPUR_GENERIC_QUESTION, LARKSPUR_QUESTIONS_BY_ROLE } from './orders/larkspurQuestions.ts';
 import { createGitHubApp, githubConfigFrom } from './github/app.ts';
 import { createProductLedger, type ProductLedger } from './github/productLedger.ts';
 
@@ -54,6 +55,17 @@ try {
   log('product repos off: bad GitHub App setting', { error: String(e instanceof Error ? e.message : e) });
 }
 
+// Friday client (docs/larkspur-brief.md). Observe mode reads and records, and changes nothing in the world.
+const larkspur: ClientProfile = {
+  name: 'Larkspur box',
+  match: (o) => /larkspur/i.test(`${o.client_name ?? ''} ${o.request_text ?? ''} ${o.product_id}`),
+  app: { dir: join(ROOT, 'apps', 'larkspur-desk'), entry: 'src/main.ts' },
+  questions: { byRole: LARKSPUR_QUESTIONS_BY_ROLE, generic: LARKSPUR_GENERIC_QUESTION },
+  initialPolicy: { version: process.env.LARKSPUR_POLICY_VERSION || 'observe-1', mode: process.env.LARKSPUR_MODE || 'observe' },
+  readTools: ['kitchen_get_cutoffs'],
+  approvalChannels: ['accounts', 'ops', 'office-orders'],
+};
+
 const runner = new InterimRunner({
   store,
   registry,
@@ -70,6 +82,7 @@ const runner = new InterimRunner({
   },
   log,
   ledger,
+  profiles: [larkspur],
 });
 
 const tools: FactoryTools = {

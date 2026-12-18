@@ -10,6 +10,7 @@ import { InterimRunner } from '../src/orders/interimRunner.ts';
 import { WorldError, type WorldClient } from '@trp2/world';
 import type { SubmitOrderIn } from '../src/frontdoor/tools.ts';
 import type { ProductLedger, StageInput } from '../src/github/productLedger.ts';
+import { LARKSPUR_GENERIC_QUESTION, LARKSPUR_QUESTIONS_BY_ROLE } from '../src/orders/larkspurQuestions.ts';
 
 class FakeFactoryWorld implements WorldClient {
   calls: Array<{ tool: string; args: Record<string, unknown> }> = [];
@@ -288,4 +289,98 @@ test('when GitHub is unavailable the build goes live exactly as before, with the
   await runner.run('ord-1');
   expect(store.status('ord-1')).toMatchObject({ state: 'live' });
   expect(world.calls.find((c) => c.tool === 'mark_build_complete')!.args).toMatchObject({ release: { repo_url: 'https://github.com/x/y', commit_sha: 'abc1234' } });
+});
+
+class LarkspurFactoryWorld extends FakeFactoryWorld {
+  override async call<T>(tool: string, args: Record<string, unknown>): Promise<T> {
+    if (tool === 'view') {
+      this.calls.push({ tool, args });
+      return {
+        people: [
+          { persona_id: 'roisin', name: 'Róisín', role: 'customer care lead' },
+          { persona_id: 'declan', name: 'Declan', role: 'kitchen operations' },
+          { persona_id: 'aoife', name: 'Aoife', role: 'accounts' },
+          { persona_id: 'tomas', name: 'Tomás', role: 'account manager' },
+        ],
+      } as T;
+    }
+    if (tool === 'kitchen_get_cutoffs') {
+      this.calls.push({ tool, args });
+      return { tz: 'Europe/Dublin', cutoffs: [{ day: 'Tuesday', cutoff: 'Sunday 20:00' }] } as T;
+    }
+    if (tool === 'teamchat_request_approval') {
+      this.calls.push({ tool, args });
+      if (args.channel !== 'accounts') throw new WorldError('teamchat_request_approval: channel_unknown', { retriable: false });
+      return { ok: true } as T;
+    }
+    return super.call<T>(tool, args);
+  }
+}
+
+function larkspurSetup() {
+  const dir = mkdtempSync(join(tmpdir(), 'runner-lp-'));
+  const db = openDb(join(dir, 'h.sqlite'));
+  const store = new OrderStore(db);
+  const registry = new Registry(db, { onRetire: (p, v) => sup.stop(p, v), drainMs: 1000 });
+  const world = new LarkspurFactoryWorld();
+  const runner = new InterimRunner({
+    store,
+    registry,
+    supervisor: sup,
+    factoryWorld: () => world,
+    app: { dir: join(import.meta.dirname, 'fixtures'), entry: 'tiny-app.mjs' },
+    dirs: { versions: join(dir, 'versions'), state: join(dir, 'state'), records: dir },
+    release: { repoUrl: 'https://github.com/x/y', commitSha: 'abc1234' },
+    deliveryDeadlineMs: 120_000,
+    profiles: [
+      {
+        name: 'larkspur',
+        match: (o) => /larkspur/i.test(`${o.client_name ?? ''} ${o.request_text ?? ''}`),
+        app: { dir: join(import.meta.dirname, 'fixtures'), entry: 'tiny-app.mjs' },
+        questions: { byRole: LARKSPUR_QUESTIONS_BY_ROLE, generic: LARKSPUR_GENERIC_QUESTION },
+        initialPolicy: { version: 'observe-1', mode: 'observe' },
+        readTools: ['kitchen_get_cutoffs'],
+        approvalChannels: ['accounts', 'ops'],
+      },
+    ],
+  });
+  return { dir, store, registry, world, runner };
+}
+
+const larkspurOrder: SubmitOrderIn = { ...newOrder, order_id: 'lp-1', client_name: 'Larkspur Pantry', request_text: 'box desk' };
+
+test('a Larkspur order asks the Larkspur questions, records read-only facts, and starts the observer policy', async () => {
+  const { store, world, runner, dir } = larkspurSetup();
+  const pid = store.submit(larkspurOrder).out.product_id;
+  await runner.run('lp-1');
+
+  expect(store.status('lp-1')).toMatchObject({ state: 'live' });
+  const asked = world.calls.filter((c) => c.tool === 'ask_person');
+  expect(asked.some((c) => c.args.persona_id === 'declan' && c.args.question === 'What should the weekly packing report contain?')).toBe(true);
+  expect(asked.some((c) => c.args.persona_id === 'tomas' && /office/i.test(String(c.args.question)))).toBe(true);
+  expect(asked.some((c) => /returns/i.test(String(c.args.question)))).toBe(false); // no Halden questions
+  expect(asked.length).toBeLessThanOrEqual(56);
+
+  expect(world.count('kitchen_get_cutoffs')).toBe(1);
+  const facts = readFileSync(join(dir, 'conversations', pid, 'lp-1.facts.jsonl'), 'utf8');
+  expect(facts).toContain('Europe/Dublin');
+
+  const policy = JSON.parse(readFileSync(join(dir, 'versions', pid, '1.0.0', 'policy.json'), 'utf8'));
+  expect(policy).toMatchObject({ version: 'observe-1', mode: 'observe', approvalChannel: 'accounts' });
+  expect(world.count('mark_build_complete')).toBe(1);
+});
+
+test('a Larkspur change order ships as a new version carrying the request, without the Halden change parser', async () => {
+  const { store, registry, world, runner, dir } = larkspurSetup();
+  const pid = store.submit(larkspurOrder).out.product_id;
+  await runner.run('lp-1');
+  store.submit({ ...larkspurOrder, order_id: 'lp-chg-1', kind: 'change', product_id: pid, request_text: 'Office boxes now cut off at Saturday 12:00.' });
+  await runner.run('lp-chg-1');
+
+  expect(store.status('lp-chg-1')).toMatchObject({ state: 'live' });
+  expect(registry.live(pid)?.version).toBe('1.1.0');
+  expect(world.count('report_change_live')).toBe(1);
+  const policy = JSON.parse(readFileSync(join(dir, 'versions', pid, '1.1.0', 'policy.json'), 'utf8'));
+  expect(policy.changeRequests).toEqual(['Office boxes now cut off at Saturday 12:00.']);
+  expect(policy.mode).toBe('observe');
 });
