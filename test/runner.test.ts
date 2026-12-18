@@ -9,6 +9,7 @@ import { Supervisor } from '../src/deploy/supervisor.ts';
 import { InterimRunner } from '../src/orders/interimRunner.ts';
 import { WorldError, type WorldClient } from '@trp2/world';
 import type { SubmitOrderIn } from '../src/frontdoor/tools.ts';
+import type { ProductLedger, StageInput } from '../src/github/productLedger.ts';
 
 class FakeFactoryWorld implements WorldClient {
   calls: Array<{ tool: string; args: Record<string, unknown> }> = [];
@@ -37,7 +38,7 @@ class FakeFactoryWorld implements WorldClient {
 const sup = new Supervisor(() => undefined);
 afterEach(() => sup.stopAll());
 
-function setup(extra: { publicBaseUrl?: string; commitSha?: string } = {}) {
+function setup(extra: { publicBaseUrl?: string; commitSha?: string; ledger?: ProductLedger } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'runner-'));
   const db = openDb(join(dir, 'h.sqlite'));
   const store = new OrderStore(db);
@@ -53,6 +54,7 @@ function setup(extra: { publicBaseUrl?: string; commitSha?: string } = {}) {
     release: { repoUrl: 'https://github.com/x/y', commitSha: extra.commitSha ?? 'abc1234' },
     deliveryDeadlineMs: 120_000,
     publicBaseUrl: extra.publicBaseUrl,
+    ledger: extra.ledger,
   });
   return { dir, store, registry, world, runner };
 }
@@ -235,4 +237,55 @@ test('one refused question does not stop phase 1', async () => {
   await runner.run('ord-1');
   expect(store.status('ord-1').state).toBe('live');
   expect(world.calls.filter((c) => c.tool === 'ask_person').length).toBeGreaterThan(5);
+});
+
+function recordingLedger(result: 'ok' | 'fail' = 'ok') {
+  const stages: StageInput[] = [];
+  const ledger: ProductLedger = {
+    stage: async (i) => {
+      stages.push(i);
+      return result === 'ok' ? { repoUrl: `https://github.com/utubaa-factory/${i.productId}`, commitSha: `beef${stages.length}cafe0`, issueNumber: stages.length } : undefined;
+    },
+  };
+  return { ledger, stages };
+}
+
+test('the product repo records discovery, then the build; the release names that repo and commit', async () => {
+  const { ledger, stages } = recordingLedger();
+  const { store, world, runner } = setup({ ledger });
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+
+  expect(stages.map((s) => [s.stage, s.title])).toEqual([['discovery', 'Discovery: questions and answers'], ['build', 'Build 1.0.0']]);
+  expect(stages.every((s) => s.productId === pid && s.runId === 'run-1' && s.orderId === 'ord-1')).toBe(true);
+  expect(stages[0]!.files['discovery/questions.md']).toContain('answer from rosa');
+  expect(JSON.parse(stages[1]!.files['policy/1.0.0.json']!)).toMatchObject({ approvalChannel: '#finance-desk' });
+  expect(stages[1]!.files['README.md']).toContain(pid);
+  expect(world.calls.find((c) => c.tool === 'mark_build_complete')!.args).toMatchObject({
+    release: { repo_url: `https://github.com/utubaa-factory/${pid}`, commit_sha: 'beef2cafe0' },
+  });
+});
+
+test('a change order records its policy and diff in the product repo and reports that commit', async () => {
+  const { ledger, stages } = recordingLedger();
+  const { store, world, runner } = setup({ ledger });
+  const pid = store.submit(newOrder).out.product_id;
+  await runner.run('ord-1');
+  store.submit({ ...newOrder, order_id: 'chg-1', kind: 'change', product_id: pid, request_text: 'The approval limit drops to $150.' });
+  await runner.run('chg-1');
+
+  const chg = stages.find((s) => s.stage === 'change')!;
+  expect(chg.title).toBe('Change 1.1.0');
+  expect(chg.files['policy/1.1.0.json']).toBeDefined();
+  expect(chg.files['changes/1.1.0.md']).toContain('The approval limit drops to $150.');
+  expect(world.calls.find((c) => c.tool === 'report_change_live')!.args).toMatchObject({ version: '1.1.0', commit_sha: 'beef3cafe0' });
+});
+
+test('when GitHub is unavailable the build goes live exactly as before, with the harness repo', async () => {
+  const { ledger } = recordingLedger('fail');
+  const { store, world, runner } = setup({ ledger });
+  store.submit(newOrder);
+  await runner.run('ord-1');
+  expect(store.status('ord-1')).toMatchObject({ state: 'live' });
+  expect(world.calls.find((c) => c.tool === 'mark_build_complete')!.args).toMatchObject({ release: { repo_url: 'https://github.com/x/y', commit_sha: 'abc1234' } });
 });

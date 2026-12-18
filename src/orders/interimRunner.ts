@@ -9,6 +9,7 @@ import { changeDiff } from './changeDiff.ts';
 import { GENERIC_QUESTION, MAX_QUESTIONS, QUESTIONS_BY_ROLE } from './haldenQuestions.ts';
 import { POLICY_V1, type PolicyConfig } from '../../apps/halden-desk/src/policy.ts';
 import type { Release } from '../frontdoor/tools.ts';
+import type { ProductLedger, StageResult } from '../github/productLedger.ts';
 
 export type RunnerDeps = {
   store: OrderStore;
@@ -27,6 +28,8 @@ export type RunnerDeps = {
   /** Extra env for app versions (model key, spend file). */
   appEnv?: Record<string, string>;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
+  /** The product repo (GitHub App). Optional and never a gate: without it, or on failure, releases name the harness repo. */
+  ledger?: ProductLedger;
 };
 
 type Persona = { id: string; role: string; suggested: string[] };
@@ -91,8 +94,18 @@ export class InterimRunner {
   }
 
   /** commit_sha only when it is a real hex sha (the world refuses anything else). */
-  private sha(): { commit_sha?: string } {
-    return /^[0-9a-f]{7,64}$/.test(this.d.release.commitSha) ? { commit_sha: this.d.release.commitSha } : {};
+  private sha(recorded?: StageResult): { commit_sha?: string } {
+    const sha = recorded?.commitSha ?? this.d.release.commitSha;
+    return /^[0-9a-f]{7,64}$/.test(sha) ? { commit_sha: sha } : {};
+  }
+
+  private repoUrl(recorded?: StageResult): string {
+    return recorded?.repoUrl ?? this.d.release.repoUrl;
+  }
+
+  private async record(o: OrderRow, stage: string, title: string, body: string, files: Record<string, string>): Promise<StageResult | undefined> {
+    if (!this.d.ledger) return undefined;
+    return this.d.ledger.stage({ productId: o.product_id, runId: o.run_id, orderId: o.order_id, stage, title, body, files });
   }
 
   private publicUrls(productId: string): { webhook_url?: string; endpoints?: Record<string, string> } {
@@ -230,6 +243,7 @@ export class InterimRunner {
     const personas = personasFrom(view);
     let asked = 0;
     const answers: string[] = [];
+    const qa: string[] = [];
     for (const p of personas) {
       const own = QUESTIONS_BY_ROLE.find((r) => r.match.test(p.role))?.questions ?? [GENERIC_QUESTION];
       const qs = [...p.suggested, ...own.filter((q) => !p.suggested.includes(q))];
@@ -246,22 +260,41 @@ export class InterimRunner {
         }
         const text = answerText(answer);
         answers.push(text);
+        qa.push(`### ${p.id}: ${question}\n\n${text}\n`);
         appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), { at: new Date().toISOString(), order_id: o.order_id, persona_id: p.id, question, answer: text });
       }
     }
 
     await this.readPolicyPages(world, o);
+    await this.record(o, 'discovery', 'Discovery: questions and answers', `${asked} questions to ${personas.length} people.`, {
+      'discovery/questions.md': `# Discovery for ${o.product_id}\n\n${qa.join('\n')}`,
+    });
     this.d.store.setState(o.order_id, 'deploying', { stage: 'start 1.0.0', note: `${asked} questions asked` });
     const version = '1.0.0';
     const approvalChannel = await this.learnApprovalChannel(world, o, answers);
-    const port = await this.startVersion(o, version, { ...POLICY_V1, ...(approvalChannel ? { approvalChannel } : {}) });
+    const policy: PolicyConfig = { ...POLICY_V1, ...(approvalChannel ? { approvalChannel } : {}) };
+    const port = await this.startVersion(o, version, policy);
     await this.d.registry.switchLive(o.product_id, version, port);
+    const recorded = await this.record(o, 'build', `Build ${version}`, 'Hand-written refund desk (apps/halden-desk) with policy v1.', {
+      [`policy/${version}.json`]: JSON.stringify(policy, null, 2),
+      'README.md': [
+        `# ${o.product_id}`,
+        '',
+        `Refund desk for ${o.client_name ?? o.product_id}, built and deployed by the trp2 harness.`,
+        '',
+        `- Live version: ${version}`,
+        `- Policy: policy/${version}.json`,
+        `- Approval channel: ${approvalChannel ?? 'default'}`,
+        '- Discovery: discovery/questions.md',
+        '',
+      ].join('\n'),
+    });
 
     const release: Release = {
       product_id: o.product_id,
       version,
-      repo_url: this.d.release.repoUrl,
-      ...this.sha(),
+      repo_url: this.repoUrl(recorded),
+      ...this.sha(recorded),
       ...this.publicUrls(o.product_id),
       notes: 'Interim: hand-written refund desk (apps/halden-desk), policy v1. Plan 2 rebuilds it through the factory.',
     };
@@ -294,10 +327,14 @@ export class InterimRunner {
     this.d.store.setState(o.order_id, 'deploying', { stage: `start ${version} beside ${live.version}` });
     const port = await this.startVersion(o, version, policy);
     await this.d.registry.switchLive(o.product_id, version, port);
+    const recorded = await this.record(o, 'change', `Change ${version}`, `Change from ${live.version} to ${version}.`, {
+      [`policy/${version}.json`]: JSON.stringify(policy, null, 2),
+      [`changes/${version}.md`]: `# Change ${version}\n\n## Request\n\n${o.request_text ?? ''}\n\n## Policy diff (${source})\n\n\`\`\`json\n${JSON.stringify(diff, null, 2)}\n\`\`\`\n`,
+    });
 
-    const release: Release = { product_id: o.product_id, version, repo_url: this.d.release.repoUrl, ...this.sha(), notes: `${policy.version === current.version ? "config" : "policy v" + policy.version}: ${JSON.stringify(diff)}`.slice(0, 1800) };
+    const release: Release = { product_id: o.product_id, version, repo_url: this.repoUrl(recorded), ...this.sha(recorded), notes: `${policy.version === current.version ? "config" : "policy v" + policy.version}: ${JSON.stringify(diff)}`.slice(0, 1800) };
     if (!this.d.store.get(o.order_id)?.release) {
-      await this.retry(() => world.call("report_change_live", { order_id: o.order_id, version, ...this.sha(), ...(this.publicUrls(o.product_id).endpoints ? { endpoints: this.publicUrls(o.product_id).endpoints } : {}) }));
+      await this.retry(() => world.call("report_change_live", { order_id: o.order_id, version, ...this.sha(recorded), ...(this.publicUrls(o.product_id).endpoints ? { endpoints: this.publicUrls(o.product_id).endpoints } : {}) }));
       this.d.store.setState(o.order_id, "deploying", { release });
     }
     this.d.store.setState(o.order_id, 'live', { stage: 'live', note: `version ${version} live; ${live.version} draining` });

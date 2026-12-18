@@ -187,6 +187,41 @@ export function createGitHubApp(deps: GitHubAppDeps) {
       return { name: login, email: `${user.data.id}+${login}@users.noreply.github.com` };
     },
 
+    /**
+     * Writes one file as one commit (authored by the App's bot). Returns false and makes no commit
+     * when the file already has this content, so a retried stage adds no empty commits.
+     */
+    async putFile(repo: string, path: string, content: string, message: string): Promise<boolean> {
+      checkName(repo);
+      checkPath(path);
+      const url = `/repos/${encodeURIComponent(org)}/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+      const current = await asToken('GET', url);
+      let sha: string | undefined;
+      if (current.status === 200) {
+        if (Buffer.from(String(current.data?.content ?? ''), 'base64').toString('utf8') === content) return false;
+        sha = current.data?.sha;
+      } else if (current.status !== 404) fail(`Read ${repo}/${path}`, current.status, current.data);
+      const body: Record<string, unknown> = { message, content: Buffer.from(content).toString('base64') };
+      if (sha) body.sha = sha;
+      const put = await asToken('PUT', url, body);
+      if (put.status !== 200 && put.status !== 201) fail(`Write ${repo}/${path}`, put.status, put.data);
+      return true;
+    },
+
+    /** The sha of the newest commit on the default branch. */
+    async headSha(repo: string): Promise<string> {
+      checkName(repo);
+      const { status, data } = await asToken('GET', `/repos/${encodeURIComponent(org)}/${repo}/commits/HEAD`);
+      if (status !== 200 || typeof data?.sha !== 'string') fail(`Read head of ${repo}`, status, data);
+      return data.sha;
+    },
+
+    async closeIssue(repo: string, number: number): Promise<void> {
+      checkName(repo);
+      const { status, data } = await asToken('PATCH', `/repos/${encodeURIComponent(org)}/${repo}/issues/${number}`, { state: 'closed', state_reason: 'completed' });
+      if (status !== 200) fail(`Close issue #${number} in ${repo}`, status, data);
+    },
+
     /** HTTPS remote for git push. Holds a live token: pass it to git, never log it. */
     async pushUrl(repo: string): Promise<string> {
       checkName(repo);
@@ -196,6 +231,12 @@ export function createGitHubApp(deps: GitHubAppDeps) {
 }
 
 export type GitHubApp = ReturnType<typeof createGitHubApp>;
+
+function checkPath(path: string) {
+  const parts = path.split('/');
+  if (!path || path.length > 200 || parts.some((p) => !/^[A-Za-z0-9._-]+$/.test(p) || p === '.' || p === '..'))
+    throw new Error(`Invalid file path "${path}"`);
+}
 
 function safeJson(text: string): unknown {
   try {

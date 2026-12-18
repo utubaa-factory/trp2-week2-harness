@@ -219,3 +219,48 @@ describe('config', () => {
     expect(() => githubConfigFrom({ ...env, GITHUB_APP_ID: '1' }, () => 'not a key')).toThrow(/private key/);
   });
 });
+
+describe('files and issue lifecycle', () => {
+  const contents = (path: string) => `/repos/utubaa-factory/halden-trail/contents/${path}`;
+
+  it('creates a new file as one commit with the given message', async () => {
+    const { client, calls } = app([
+      tokenRoute(),
+      (c) => (c.method === 'GET' && c.url.includes(contents('policy/1.0.0.json')) ? { status: 404, body: { message: 'Not Found' } } : undefined),
+      (c) => (c.method === 'PUT' && c.url.endsWith(contents('policy/1.0.0.json')) ? { status: 201, body: { commit: { sha: 'c1' } } } : undefined),
+    ]);
+    expect(await client.putFile('halden-trail', 'policy/1.0.0.json', '{"a":1}', 'Issue #2 · run r1 · stage build')).toBe(true);
+    const put = calls.find((c) => c.method === 'PUT')!;
+    expect(put.body).toEqual({ message: 'Issue #2 · run r1 · stage build', content: Buffer.from('{"a":1}').toString('base64') });
+  });
+
+  it('updates a changed file with its current sha, and skips an unchanged one (a retry makes no empty commit)', async () => {
+    const existing = (text: string): Route => (c) => (c.method === 'GET' && c.url.includes(contents('README.md')) ? { status: 200, body: { sha: 's0', content: Buffer.from(text).toString('base64') } } : undefined);
+    const put: Route = (c) => (c.method === 'PUT' ? { status: 200, body: { commit: { sha: 'c2' } } } : undefined);
+
+    const changed = app([tokenRoute(), existing('old'), put]);
+    expect(await changed.client.putFile('halden-trail', 'README.md', 'new', 'm')).toBe(true);
+    expect(changed.calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ sha: 's0' });
+
+    const same = app([tokenRoute(), existing('same'), put]);
+    expect(await same.client.putFile('halden-trail', 'README.md', 'same', 'm')).toBe(false);
+    expect(same.calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('refuses a file path that could leave the repo', async () => {
+    const { client } = app([tokenRoute()]);
+    await expect(client.putFile('halden-trail', '../x', 'a', 'm')).rejects.toThrow(/path/);
+    await expect(client.putFile('halden-trail', '/abs', 'a', 'm')).rejects.toThrow(/path/);
+  });
+
+  it('reads the head commit of the default branch and closes an issue', async () => {
+    const { client, calls } = app([
+      tokenRoute(),
+      (c) => (c.method === 'GET' && c.url.endsWith('/repos/utubaa-factory/halden-trail/commits/HEAD') ? { status: 200, body: { sha: 'abcdef1234567' } } : undefined),
+      (c) => (c.method === 'PATCH' && c.url.endsWith('/repos/utubaa-factory/halden-trail/issues/7') ? { status: 200, body: { state: 'closed' } } : undefined),
+    ]);
+    expect(await client.headSha('halden-trail')).toBe('abcdef1234567');
+    await client.closeIssue('halden-trail', 7);
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ state: 'closed', state_reason: 'completed' });
+  });
+});

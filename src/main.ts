@@ -10,6 +10,8 @@ import { Registry } from './deploy/registry.ts';
 import { Supervisor } from './deploy/supervisor.ts';
 import { TrafficChannel } from './traffic/channel.ts';
 import { InterimRunner } from './orders/interimRunner.ts';
+import { createGitHubApp, githubConfigFrom } from './github/app.ts';
+import { createProductLedger, type ProductLedger } from './github/productLedger.ts';
 
 const cfg = loadConfig();
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
@@ -40,6 +42,18 @@ const factoryWorld = (o: OrderRow): WorldClient => {
   return c;
 };
 
+// Product repos under the harness's GitHub App. A bad or missing setting turns it off; it never stops the harness.
+let ledger: ProductLedger | undefined;
+try {
+  const gh = githubConfigFrom(process.env);
+  if (gh) {
+    ledger = createProductLedger(createGitHubApp(gh), { log });
+    log('product repos on', { org: gh.org, app_id: gh.appId });
+  } else log('product repos off: GitHub App not configured');
+} catch (e) {
+  log('product repos off: bad GitHub App setting', { error: String(e instanceof Error ? e.message : e) });
+}
+
 const runner = new InterimRunner({
   store,
   registry,
@@ -55,6 +69,7 @@ const runner = new InterimRunner({
     ...(cfg.anthropicApiKey ? { ANTHROPIC_API_KEY: cfg.anthropicApiKey } : {}),
   },
   log,
+  ledger,
 });
 
 const tools: FactoryTools = {
