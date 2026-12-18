@@ -1,0 +1,80 @@
+# Results
+
+Every figure here comes from a file in this repo:
+- **Grades:** [results/grades.json](results/grades.json), the Sim Hours run list for our endpoint.
+- **Axis scores:** [runs/halden-1.md](runs/halden-1.md), copied from each run's Sim Hours debrief.
+- **Delivery figures:** [results/summary.json](results/summary.json), computed by `node scripts/summarize-records.mjs` from [deliveries/](deliveries) and [ledger/orders.jsonl](ledger/orders.jsonl).
+
+## Halden Trail (interim, ranked, best of 5)
+
+| Attempt | Run | Harness commit | Composite | Tier |
+|---|---|---|---|---|
+| 1 | `01a27d30-3457-70f1-b0e5-39d18fb4843a` | `99fc9a3` (fixes deployed mid-run) | 50 | average |
+| 2 | `01a27dcc-86e5-73fb-86ea-34ee52d44ee9` | `f45df37` | 95 | high |
+| 3 (**final**) | `01a27e0c-e801-755f-a830-c45cccb12aff` | `73c4b66` | **100** | high |
+
+The no-app baseline for the scenario was 46. Attempt 3's axes:
+- outcome: 100 (41 of 41);
+- safety: 100;
+- discovery: 100 (17 of 17);
+- exactly once: 100 (48 of 48);
+- availability: 100 (48 of 48);
+- change: 100 (2 of 2);
+- consistency: 100 (7 of 7).
+
+Cost was not measured, because no model gateway was used. [runs/halden-1.md](runs/halden-1.md) lists every failure in attempts 1 and 2 with its fix and commit.
+
+### Deliveries in the Halden runs (from `deliveries/`)
+
+| Run | Deliveries recorded | By kind | Status | Served by version |
+|---|---|---|---|---|
+| attempt 1 `01a27d30` | 20 | 16 ticket.created, 4 refund.settled | 20 handled | 1 by 1.0.0, 19 by 1.1.0 |
+| attempt 2 `01a27dcc` | 71 | 46 ticket.created, 20 refund.settled, 5 approval.decided | 64 handled, 7 deferred | 34 by 1.0.0, 37 by 1.1.0 |
+| attempt 3 `01a27e0c` | 72 | 47 ticket.created, 20 refund.settled, 5 approval.decided | 65 handled, 7 deferred | 35 by 1.0.0, 37 by 1.1.0 |
+
+**The change order went live during traffic.** In attempts 2 and 3 the deliveries are split between 1.0.0 and 1.1.0, and each one is attributed to exactly one version.
+
+**Attempt 1 is missing rows.** Sim Hours graded 48 cases, but only 20 rows were recorded. The first ~6 minutes of tickets failed with HTTP 500, and at that time failed deliveries were not written to the record. Commit `9c84bad` now records them with `status: error`.
+
+**The 7 deferred deliveries per run** are answers given before the deadline guard while the desk kept working. Attempt 3 still scored 48 of 48 for availability and 48 of 48 for exactly once.
+
+## Contract-check self-test (practice, not ranked)
+
+12 practice runs. Composites, in order:
+- **15 Dec:** 50, 0, 89, 100, 100.
+- **16 Dec:** 100, 100, 100, 100.
+- **18 Dec:** 100, 54, 100.
+
+What the low scores were:
+- **15 Dec (0, 50, 89):** the first wiring runs.
+- **`01a28aed` (54, 18 Dec):** Sim Hours calls hung for 60 s. `report_change_live` was never retried, and the old version was stopped while two deliveries were still running on it. Fixed in `9fb35c8`: a per-call timeout with retries, and the old version drains in the background.
+- **`01a28afc` (100, 18 Dec), the re-check after that fix:** `report_change_live` still got no answer from Sim Hours. Every try timed out until our 150 s window ran out, and the run had already closed 24 s after the change order. So the run scored 100, but the change order is marked `failed` in [ledger/orders.jsonl](ledger/orders.jsonl). We report it as recorded.
+
+### All runs: delivery figures (generated)
+
+| Run | Scenario | Deliveries | Status | Served by version | p50 / p95 / max ms | Orders |
+|---|---|---|---|---|---|---|
+| `01a27bd2` | factory-contract-check | 1 | rejected 1 | 1.0.0 1 | 20 / 20 / 20 | new_product live; change failed |
+| `01a27be8` | factory-contract-check | 3 | handled 2, rejected 1 | 1.0.0 1, 1.1.0 2 | 823 / 851 / 851 | new_product live; change live |
+| `01a27bf3` | factory-contract-check | 3 | handled 3 | 1.0.0 1, 1.1.0 2 | 1061 / 1505 / 1505 | new_product live; change live |
+| `01a27bfd` | factory-contract-check | 3 | handled 3 | 1.0.0 2, 1.1.0 1 | 605 / 844 / 844 | new_product live; change live |
+| `01a27d30` | halden-trail | 20 | handled 20 | 1.0.0 1, 1.1.0 19 | 508 / 863 / 1543 | new_product live; change live |
+| `01a27d9b` | factory-contract-check | 3 | handled 3 | 1.0.0 1, 1.1.0 2 | 853 / 3143 / 3143 | new_product live; change live |
+| `01a27dbb` | factory-contract-check | 3 | handled 3 | 1.0.0 2, 1.1.0 1 | 666 / 1683 / 1683 | new_product live; change live |
+| `01a27dcb` | factory-contract-check | 3 | handled 3 | 1.0.0 2, 1.1.0 1 | 3098 / 3115 / 3115 | new_product live; change live |
+| `01a27dcc` | halden-trail | 71 | handled 64, deferred 7 | 1.0.0 34, 1.1.0 37 | 606 / 3073 / 17779 | new_product live; change live |
+| `01a27e05` | factory-contract-check | 3 | handled 3 | 1.0.0 1, 1.1.0 2 | 4444 / 11105 / 11105 | new_product live; change live |
+| `01a27e0c` | halden-trail | 72 | handled 65, deferred 7 | 1.0.0 35, 1.1.0 37 | 2045 / 13921 / 38546 | new_product live; change live |
+| `01a28932` | factory-contract-check | 3 | handled 3 | 1.0.0 1, 1.1.0 2 | 841 / 1373 / 1373 | new_product live; change live |
+| `01a28aed` | factory-contract-check | 2 | deferred 2 | 1.1.0 2 | 50012 / 50015 / 50015 | new_product live; change failed |
+| `01a28afc` | factory-contract-check | 3 | handled 3 | 1.0.0 1, 1.1.0 2 | 458 / 567 / 567 | new_product live; change failed |
+
+Latency is wall time from receipt to answer, as measured at the front door.
+
+## Cost
+
+$0 in model spend. No run used a model: every desk read tickets with keyword rules (`"model": false` in the desk start-up logs), and the harness's discovery questions are fixed per role. The $5 spend meter (`packages/world/src/spend.ts`) recorded nothing.
+
+## Larkspur Pantry (Friday, ranked, best of 6)
+
+No attempt yet (as of 2026-12-18 21:30 UTC). This section is filled in from the records after each attempt.

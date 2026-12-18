@@ -16,7 +16,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(env.PORT ?? 8130),
     secret,
     anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,
-    repoUrl: env.PUBLIC_REPO_URL ?? 'https://github.com/Jogoraa/trp2-week2-harness',
+    repoUrl: env.PUBLIC_REPO_URL ?? 'https://github.com/utubaa-factory/trp2-week2-harness',
     stateDir: env.STATE_DIR ?? 'state',
     captureDir: env.CAPTURE_DIR ?? 'captures',
     versionsDir: env.VERSIONS_DIR ?? 'versions',
