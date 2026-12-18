@@ -69,6 +69,19 @@ export class TrafficChannel {
         answer = { status: 'deferred', summary: 'accepted; still processing' };
       } else {
         // Not stored: Sim Hours retries the same request_id once, and that retry can succeed.
+        // Still recorded, so deliveries/ shows every attempt, including the ones that failed.
+        const runId = (i as { run_id?: string }).run_id ?? this.o.runIdOf?.(i.product_id) ?? 'unknown-run';
+        appendJsonl(join(this.o.recordsDir, 'deliveries', `${runId}.jsonl`), {
+          request_id: i.request_id,
+          product_id: i.product_id,
+          kind: i.kind,
+          version,
+          status: 'error',
+          error: [String(e), (e as { cause?: unknown })?.cause].filter(Boolean).map(String).join(': ').slice(0, 300),
+          virtual_now: i.virtual_now,
+          received_at: new Date(received).toISOString(),
+          latency_ms: Date.now() - received,
+        });
         throw e;
       }
     } finally {

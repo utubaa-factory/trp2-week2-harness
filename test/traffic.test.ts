@@ -144,3 +144,16 @@ test('every served delivery is appended to deliveries/<run_id>.jsonl', async () 
   expect(lines[0]).toMatchObject({ request_id: 'r1', kind: 'ticket.created', version: '1.0.0', status: 'handled', virtual_now: '2026-12-14T10:00:00Z' });
   expect(lines[0].latency_ms).toBeGreaterThanOrEqual(0);
 });
+
+test('a failed delivery is recorded too (status error, with the reason), and its successful retry follows', async () => {
+  const { registry, channel, dir } = setup();
+  registry.setLive('p1', '1.0.0', 1); // nothing listens on port 1
+  await expect(channel.deliver(req('r1'))).rejects.toThrow();
+  const blue = await fakeApp();
+  registry.setLive('p1', '1.0.0', blue.port);
+  await channel.deliver(req('r1'));
+  const lines = readFileSync(join(dir, 'deliveries', 'run-1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  expect(lines.map((l) => l.status)).toEqual(['error', 'handled']);
+  expect(lines[0]).toMatchObject({ request_id: 'r1', version: '1.0.0' });
+  expect(String(lines[0].error)).toMatch(/fetch failed/);
+});
