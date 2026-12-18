@@ -264,3 +264,28 @@ describe('files and issue lifecycle', () => {
     expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ state: 'closed', state_reason: 'completed' });
   });
 });
+
+describe('repo visibility', () => {
+  const existing = (isPrivate: boolean): Route => (c) =>
+    c.method === 'GET' && c.url.endsWith('/repos/utubaa-factory/shop') ? { status: 200, body: { full_name: 'utubaa-factory/shop', html_url: 'h', clone_url: 'c', default_branch: 'main', private: isPrivate } } : undefined;
+  const taken: Route = (c) => (c.method === 'POST' && c.url.endsWith('/orgs/utubaa-factory/repos') ? { status: 422, body: { message: 'name already exists' } } : undefined);
+  const patch: Route = (c) => (c.method === 'PATCH' && c.url.endsWith('/repos/utubaa-factory/shop') ? { status: 200, body: { private: false } } : undefined);
+
+  it('creates a public repo when asked', async () => {
+    const { client, calls } = app([tokenRoute(), (c) => (c.method === 'POST' ? { status: 201, body: { full_name: 'utubaa-factory/shop', html_url: 'h', clone_url: 'c', default_branch: 'main' } } : undefined)]);
+    await client.ensureRepo('shop', { private: false });
+    expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/repos'))!.body).toMatchObject({ private: false });
+  });
+
+  it('makes an existing private repo public when public is asked', async () => {
+    const { client, calls } = app([tokenRoute(), taken, existing(true), patch]);
+    await client.ensureRepo('shop', { private: false });
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ private: false });
+  });
+
+  it('leaves an existing repo alone when it already matches', async () => {
+    const { client, calls } = app([tokenRoute(), taken, existing(false), patch]);
+    await client.ensureRepo('shop', { private: false });
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+  });
+});

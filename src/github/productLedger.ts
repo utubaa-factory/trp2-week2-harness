@@ -22,15 +22,16 @@ export type ProductLedger = { stage(input: StageInput): Promise<StageResult | un
 
 export function createProductLedger(
   gh: LedgerGitHub,
-  opts: { timeoutMs?: number; log?: (msg: string, extra?: Record<string, unknown>) => void } = {},
+  opts: { timeoutMs?: number; publicRepos?: boolean; log?: (msg: string, extra?: Record<string, unknown>) => void } = {},
 ): ProductLedger {
   const timeoutMs = opts.timeoutMs ?? 20_000;
+  const isPrivate = opts.publicRepos === false; // public by default, so the release's repo_url opens for anyone
   const repos = new Map<string, Promise<{ htmlUrl: string }>>();
 
   const repoFor = (productId: string) => {
     let p = repos.get(productId);
     if (!p) {
-      p = gh.ensureRepo(productId, { description: `Product ${productId}, built by the trp2 harness` });
+      p = gh.ensureRepo(productId, { description: `Product ${productId}, built by the trp2 harness`, private: isPrivate });
       p.catch(() => repos.delete(productId)); // a failed create is tried again next stage
       repos.set(productId, p);
     }

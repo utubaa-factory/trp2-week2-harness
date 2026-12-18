@@ -25,6 +25,14 @@ const input = {
 };
 
 describe('product ledger', () => {
+  it('makes product repos public by default, private when configured', async () => {
+    const seen: Array<boolean | undefined> = [];
+    const { gh } = fakeGh({ ensureRepo: async (name, o) => (seen.push(o?.private), { fullName: name, htmlUrl: name, cloneUrl: '', defaultBranch: 'main', created: true }) });
+    await createProductLedger(gh).stage(input);
+    await createProductLedger(gh, { publicRepos: false }).stage(input);
+    expect(seen).toEqual([false, true]);
+  });
+
   it('opens the stage issue, commits each file under it, closes the issue and returns the repo and head commit', async () => {
     const { gh, log } = fakeGh();
     const out = await createProductLedger(gh).stage(input);

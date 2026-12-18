@@ -47,7 +47,7 @@ let ledger: ProductLedger | undefined;
 try {
   const gh = githubConfigFrom(process.env);
   if (gh) {
-    ledger = createProductLedger(createGitHubApp(gh), { log });
+    ledger = createProductLedger(createGitHubApp(gh), { log, publicRepos: process.env.GITHUB_REPO_VISIBILITY !== 'private' });
     log('product repos on', { org: gh.org, app_id: gh.appId });
   } else log('product repos off: GitHub App not configured');
 } catch (e) {

@@ -153,8 +153,16 @@ export function createGitHubApp(deps: GitHubAppDeps) {
       });
       if (created.status === 201) return toRepo(created.data, true);
       if (created.status === 422) {
-        const existing = await asToken('GET', `/repos/${encodeURIComponent(org)}/${name}`);
-        if (existing.status === 200) return toRepo(existing.data, false);
+        const path = `/repos/${encodeURIComponent(org)}/${name}`;
+        const existing = await asToken('GET', path);
+        if (existing.status === 200) {
+          const wantPrivate = opts.private ?? true;
+          if (typeof existing.data?.private === 'boolean' && existing.data.private !== wantPrivate) {
+            const changed = await asToken('PATCH', path, { private: wantPrivate });
+            if (changed.status !== 200) fail(`Set visibility of ${org}/${name}`, changed.status, changed.data);
+          }
+          return toRepo(existing.data, false);
+        }
       }
       fail(`Create repo ${org}/${name}`, created.status, created.data);
     },
