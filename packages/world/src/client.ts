@@ -34,6 +34,8 @@ function statusOf(e: unknown): number | undefined {
 export class McpWorldClient implements WorldClient {
   private client?: Client;
   private connecting?: Promise<Client>;
+  /** Timeouts in a row on the current session with no success between: two means the session is dead, not slow. */
+  private timeoutsInARow = 0;
 
   /** timeoutMs: longest wait for one call (SDK default 60 s); a hang then fails as a retriable error, leaving time to retry. */
   constructor(private mcpUrl: string, private token: string, private o: { timeoutMs?: number } = {}) {}
@@ -75,11 +77,16 @@ export class McpWorldClient implements WorldClient {
     try {
       used = await this.connectWithin();
       res = await used.callTool({ name: tool, arguments: args }, undefined, this.o.timeoutMs ? { timeout: this.o.timeoutMs } : undefined);
+      if (this.client === used) this.timeoutsInARow = 0;
     } catch (e) {
-      // A request timeout leaves the session healthy. Any other failure drops only the session this call
-      // used: closing a newer one would break the calls running beside it (Larkspur run 01a28da7).
+      // One request timeout leaves the session healthy; a second in a row with no success between means the
+      // world stopped serving it, so it is dropped and the next call reconnects (Larkspur attempt 2). Any other
+      // failure drops only the session this call used: closing a newer one would break the calls running beside
+      // it (Larkspur run 01a28da7).
       const timedOut = (e as { code?: unknown })?.code === -32001;
-      if (!timedOut && used && this.client === used) {
+      const dead = timedOut && used && this.client === used && ++this.timeoutsInARow >= 2;
+      if ((!timedOut || dead) && used && this.client === used) {
+        this.timeoutsInARow = 0;
         this.client = undefined;
         void used.close().catch(() => undefined);
       }

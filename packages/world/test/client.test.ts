@@ -10,6 +10,9 @@ import { McpWorldClient, WorldError, withRetry } from '../src/index.ts';
 let server: Server;
 let url: string;
 let flaky = 0;
+let inits = 0;
+/** While inits equals this, every request but initialize goes unanswered: a session the world stopped serving. */
+let stallSession = -1;
 const seenAuth: string[] = [];
 
 beforeAll(async () => {
@@ -17,6 +20,11 @@ beforeAll(async () => {
   app.use(express.json());
   app.post('/mcp', async (req, res) => {
     seenAuth.push(req.header('authorization') ?? '');
+    if (req.body?.method === 'initialize') inits++;
+    else if (inits === stallSession) {
+      setTimeout(() => res.destroy(), 5000);
+      return;
+    }
     const mcp = new McpServer({ name: 'fake-world', version: '1' });
     mcp.registerTool('helpdesk_get_ticket', { inputSchema: { ticket_id: z.string() } }, async ({ ticket_id }) => ({
       content: [{ type: 'text', text: JSON.stringify({ ticket_id, subject: 'hi' }) }],
@@ -131,5 +139,17 @@ test('one call that times out does not break the calls running beside it (Larksp
   expect(results[0]).toMatch(/^err /);
   expect(results.slice(1)).toEqual(Array(6).fill('ok'));
   expect(await c.call('helpdesk_get_ticket', { ticket_id: 'after' })).toMatchObject({ ticket_id: 'after' });
+  await c.close();
+});
+
+test('calls that keep timing out on a dead session reconnect instead of hanging for the rest of the run (Larkspur attempt 2)', async () => {
+  const c = new McpWorldClient(url, 't', { timeoutMs: 300 });
+  expect(await c.call('helpdesk_get_ticket', { ticket_id: 'before' })).toMatchObject({ ticket_id: 'before' });
+  stallSession = inits;
+  const outcomes: string[] = [];
+  for (let i = 0; i < 4 && outcomes.at(-1) !== 'ok'; i++)
+    outcomes.push(await c.call('helpdesk_get_ticket', { ticket_id: `T${i}` }).then(() => 'ok', () => 'timeout'));
+  stallSession = -1;
+  expect(outcomes).toEqual(['timeout', 'timeout', 'ok']);
   await c.close();
 });
