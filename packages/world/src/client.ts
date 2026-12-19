@@ -53,16 +53,36 @@ export class McpWorldClient implements WorldClient {
     return this.connecting;
   }
 
+  /** connect(), bounded by timeoutMs: a connection that never opens fails as retriable instead of hanging every call. */
+  private connectWithin(): Promise<Client> {
+    const ms = this.o.timeoutMs;
+    if (!ms) return this.connect();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      this.connect(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          this.connecting = undefined; // the next call starts a fresh connection
+          reject(new Error('connect timed out'));
+        }, ms);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  }
+
   async call<T = unknown>(tool: string, args: Record<string, unknown>): Promise<T> {
     let res: Awaited<ReturnType<Client['callTool']>>;
+    let used: Client | undefined;
     try {
-      const c = await this.connect();
-      res = await c.callTool({ name: tool, arguments: args }, undefined, this.o.timeoutMs ? { timeout: this.o.timeoutMs } : undefined);
+      used = await this.connectWithin();
+      res = await used.callTool({ name: tool, arguments: args }, undefined, this.o.timeoutMs ? { timeout: this.o.timeoutMs } : undefined);
     } catch (e) {
-      // Transport or protocol failure: drop the session so the next call reconnects.
-      const old = this.client;
-      this.client = undefined;
-      void old?.close().catch(() => undefined);
+      // A request timeout leaves the session healthy. Any other failure drops only the session this call
+      // used: closing a newer one would break the calls running beside it (Larkspur run 01a28da7).
+      const timedOut = (e as { code?: unknown })?.code === -32001;
+      if (!timedOut && used && this.client === used) {
+        this.client = undefined;
+        void used.close().catch(() => undefined);
+      }
       const status = statusOf(e);
       const msg = e instanceof Error ? e.message : String(e);
       throw new WorldError(`${tool}: ${msg}`, { status, retriable: status === undefined || status >= 500 || status === 429 || RETRIABLE_TEXT.test(msg) });

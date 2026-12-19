@@ -119,3 +119,17 @@ test('a hung call fails fast as a retriable error when timeoutMs is set', async 
   expect(await c.call('helpdesk_get_ticket', { ticket_id: 'T2' })).toEqual({ ticket_id: 'T2', subject: 'hi' });
   await c.close();
 });
+
+test('one call that times out does not break the calls running beside it (Larkspur run 01a28da7)', async () => {
+  const c = new McpWorldClient(url, 't', { timeoutMs: 400 });
+  const results = await Promise.all([
+    c.call('hangs', {}).then(() => 'ok', (e) => `err ${(e as Error).message}`),
+    ...Array.from({ length: 6 }, (_, i) =>
+      new Promise((r) => setTimeout(r, 50 + i * 120)).then(() => c.call('helpdesk_get_ticket', { ticket_id: `T${i}` })).then(() => 'ok', (e) => `err ${(e as Error).message}`),
+    ),
+  ]);
+  expect(results[0]).toMatch(/^err /);
+  expect(results.slice(1)).toEqual(Array(6).fill('ok'));
+  expect(await c.call('helpdesk_get_ticket', { ticket_id: 'after' })).toMatchObject({ ticket_id: 'after' });
+  await c.close();
+});

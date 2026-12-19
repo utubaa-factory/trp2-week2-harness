@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { McpWorldClient, type WorldClient } from '@trp2/world';
 import { createObserverDesk, type Desk } from './observer.ts';
@@ -14,6 +14,7 @@ const need = (k: string) => {
 
 const version = env.APP_VERSION ?? 'dev';
 const stateDir = need('STATE_DIR');
+mkdirSync(stateDir, { recursive: true }); // the trace was lost for the first 7 tickets of run 01a28da7 because this folder did not exist
 const policy = JSON.parse(readFileSync(need('POLICY_FILE'), 'utf8')) as { version: string; mode?: string };
 // Every world answer and every delivery is kept beside the desk state: the evidence the real desk is built from.
 const trace = (rec: Record<string, unknown>) => {
