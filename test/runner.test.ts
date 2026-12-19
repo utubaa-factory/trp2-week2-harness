@@ -6,7 +6,8 @@ import { openDb } from '../src/db.ts';
 import { OrderStore } from '../src/orders/store.ts';
 import { Registry } from '../src/deploy/registry.ts';
 import { Supervisor } from '../src/deploy/supervisor.ts';
-import { InterimRunner } from '../src/orders/interimRunner.ts';
+import { InterimRunner, type RunnerDeps } from '../src/orders/interimRunner.ts';
+import type { GateResult } from '../src/gate/gate.ts';
 import { WorldError, type WorldClient } from '@trp2/world';
 import type { SubmitOrderIn } from '../src/frontdoor/tools.ts';
 import type { ProductLedger, StageInput } from '../src/github/productLedger.ts';
@@ -333,7 +334,7 @@ class LarkspurFactoryWorld extends FakeFactoryWorld {
   }
 }
 
-function larkspurSetup() {
+function larkspurSetup(extra: { gate?: RunnerDeps['gate'] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'runner-lp-'));
   const db = openDb(join(dir, 'h.sqlite'));
   const store = new OrderStore(db);
@@ -357,8 +358,10 @@ function larkspurSetup() {
         initialPolicy: { version: 'observe-1', mode: 'observe' },
         readTools: ['kitchen_get_cutoffs'],
         approvalChannels: ['accounts', 'ops'],
+        ...(extra.gate ? { checks: 'checks/larkspur/index.ts' } : {}),
       },
     ],
+    ...(extra.gate ? { gate: extra.gate } : {}),
   });
   return { dir, store, registry, world, runner };
 }
@@ -399,4 +402,57 @@ test('a Larkspur change order ships as a new version carrying the request, witho
   const policy = JSON.parse(readFileSync(join(dir, 'versions', pid, '1.1.0', 'policy.json'), 'utf8'));
   expect(policy.changeRequests).toEqual(['Office boxes now cut off at Saturday 12:00.']);
   expect(policy.mode).toBe('observe');
+});
+
+const gateAnswer = (passed: boolean) => (x: { productId: string; version: string }): GateResult => ({
+  product_id: x.productId, version: x.version, commit: 'abc1234', checks_module: 'checks/larkspur/index.ts', passed,
+  ...(passed ? {} : { note: 'failed: approval-at-300' }),
+  checks: [{ id: 'approval-at-300', rule: 'r', ok: passed, ms: 1 }], ran_at: '2026-12-19T00:00:00Z', ms: 1,
+});
+
+test('a gated Larkspur build writes the mold, runs the gate on 1.0.0 before traffic, and records the gate', async () => {
+  const seen: Array<{ version: string; rules: number; policy: Record<string, unknown> }> = [];
+  const { store, registry, world, runner, dir } = larkspurSetup({
+    gate: async (x) => (seen.push({ version: x.version, rules: x.mold?.rules.length ?? -1, policy: JSON.parse(readFileSync(x.policyFile, 'utf8')) }), gateAnswer(true)(x)),
+  });
+  const pid = store.submit(larkspurOrder).out.product_id;
+  await runner.run('lp-1');
+
+  expect(store.status('lp-1')).toMatchObject({ state: 'live' });
+  expect(registry.live(pid)?.version).toBe('1.0.0');
+  expect(seen).toEqual([{ version: '1.0.0', rules: expect.any(Number), policy: expect.objectContaining({ version: 'observe-1' }) }]);
+  expect(seen[0]!.rules).toBeGreaterThan(0);
+  expect(JSON.parse(readFileSync(join(dir, 'gate', pid, '1.0.0.json'), 'utf8'))).toMatchObject({ passed: true, version: '1.0.0' });
+  const mold = readFileSync(join(dir, 'molds', pid, 'mold.yaml'), 'utf8');
+  expect(mold).toContain(`product_id: "${pid}"`);
+  expect(mold).toMatch(/- id: R1\n    text: /);
+  expect(world.count('mark_build_complete')).toBe(1);
+});
+
+test('the gate refusing a change keeps the old version live, reports nothing, and stops the refused version', async () => {
+  let refuse = false;
+  const { store, registry, world, runner, dir } = larkspurSetup({ gate: async (x) => gateAnswer(!refuse)(x) });
+  const pid = store.submit(larkspurOrder).out.product_id;
+  await runner.run('lp-1');
+  refuse = true;
+  store.submit({ ...larkspurOrder, order_id: 'lp-chg-1', kind: 'change', product_id: pid, request_text: 'Refunds over €20 need approval.' });
+  await runner.run('lp-chg-1');
+
+  expect(store.status('lp-chg-1')).toMatchObject({ state: 'failed', note: expect.stringContaining('gate refused 1.1.0: failed: approval-at-300') });
+  expect(registry.live(pid)?.version).toBe('1.0.0');
+  expect(world.count('report_change_live')).toBe(0);
+  expect(sup.running()).toEqual([`${pid}@1.0.0`]);
+  expect(JSON.parse(readFileSync(join(dir, 'gate', pid, '1.1.0.json'), 'utf8'))).toMatchObject({ passed: false });
+  expect(readFileSync(join(dir, 'molds', pid, 'mold.yaml'), 'utf8')).toContain('kind: change_order, order_id: "lp-chg-1"');
+});
+
+test('the gate refusing a first build means no live version and no mark_build_complete', async () => {
+  const { store, registry, world, runner } = larkspurSetup({ gate: async (x) => gateAnswer(false)(x) });
+  const pid = store.submit(larkspurOrder).out.product_id;
+  await runner.run('lp-1');
+
+  expect(store.status('lp-1')).toMatchObject({ state: 'failed', note: expect.stringContaining('gate refused 1.0.0') });
+  expect(registry.live(pid)).toBeUndefined();
+  expect(world.count('mark_build_complete')).toBe(0);
+  expect(sup.running()).toEqual([]);
 });

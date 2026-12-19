@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WorldError, withRetry, type LlmFn, type WorldClient } from '@trp2/world';
 import type { OrderRow, OrderStore } from './store.ts';
@@ -10,11 +10,13 @@ import { GENERIC_QUESTION, MAX_QUESTIONS, QUESTIONS_BY_ROLE } from './haldenQues
 import { POLICY_V1, type PolicyConfig } from '../../apps/halden-desk/src/policy.ts';
 import type { Release } from '../frontdoor/tools.ts';
 import type { ProductLedger, StageResult } from '../github/productLedger.ts';
+import type { GateResult } from '../gate/gate.ts';
+import { buildMold, moldYaml, type Mold } from '../gate/mold.ts';
 
 export type RunnerDeps = {
   store: OrderStore;
   registry: Registry;
-  supervisor: Pick<Supervisor, 'start'>;
+  supervisor: Pick<Supervisor, 'start'> & Partial<Pick<Supervisor, 'stop'>>;
   /** World client with the order's factory token. */
   factoryWorld: (o: OrderRow) => WorldClient;
   /** The app every interim version runs (the hand-written refund desk). */
@@ -32,6 +34,8 @@ export type RunnerDeps = {
   ledger?: ProductLedger;
   /** Clients that need their own desk, questions and policy. An order matching none gets the Halden desk. */
   profiles?: ClientProfile[];
+  /** Runs a profile's checks against a version before it takes traffic (src/gate/gate.ts). A version that fails is never switched live. */
+  gate?: (x: { productId: string; version: string; commit: string; checksModule: string; policyFile: string; mold?: Mold }) => Promise<GateResult>;
 };
 
 /**
@@ -49,6 +53,8 @@ export type ClientProfile = {
   readTools?: string[];
   /** Channels the client's brief names, tried after the ones the people named and before the defaults. */
   approvalChannels?: string[];
+  /** The gate's checks for this desk (checks/<desk>/index.ts). Without them a version goes live ungated. */
+  checks?: string;
 };
 
 type AnyPolicy = Record<string, unknown> & { version: string };
@@ -250,6 +256,56 @@ export class InterimRunner {
     }
   }
 
+  private moldFile(productId: string, ext: 'json' | 'yaml'): string {
+    return join(this.d.dirs.records, 'molds', productId, `mold.${ext}`);
+  }
+
+  private saveMold(m: Mold): string {
+    mkdirSync(join(this.d.dirs.records, 'molds', m.product_id), { recursive: true });
+    writeFileSync(this.moldFile(m.product_id, 'json'), JSON.stringify(m, null, 2));
+    const yaml = moldYaml(m);
+    writeFileSync(this.moldFile(m.product_id, 'yaml'), yaml);
+    return yaml;
+  }
+
+  /** Policy pages recorded in phase 1, for the mold. */
+  private recordedPages(o: OrderRow): Array<{ page: string; text: string; updated?: string }> {
+    const file = join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.policy.jsonl`);
+    if (!existsSync(file)) return [];
+    const out: Array<{ page: string; text: string; updated?: string }> = [];
+    for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
+      try {
+        const r = JSON.parse(line) as { tool?: string; page_id?: string; result?: string };
+        if (r.tool !== 'policy_read' || !r.result) continue;
+        const page = ((JSON.parse(r.result) as { page?: { text?: unknown; updated?: unknown } }).page ?? {}) as { text?: unknown; updated?: unknown };
+        if (typeof page.text === 'string') out.push({ page: r.page_id ?? '', text: page.text, ...(typeof page.updated === 'string' ? { updated: page.updated } : {}) });
+      } catch {
+        // a page that does not parse is left out of the mold; the raw record stays in conversations/
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The gate: the profile's checks run against `version` before it takes traffic. The result is written
+   * to gate/<product>/<version>.json and the product repo either way; a refused version is stopped and the order fails.
+   */
+  private async gateOrRefuse(o: OrderRow, version: string, mold?: Mold): Promise<void> {
+    const checks = this.profileOf(o)?.checks;
+    if (!checks || !this.d.gate) return;
+    this.d.store.setState(o.order_id, o.state === 'building' ? 'building' : 'deploying', { stage: `gate ${version}` });
+    const result = await this.d.gate({ productId: o.product_id, version, commit: this.d.release.commitSha, checksModule: checks, policyFile: this.policyFile(o.product_id, version), ...(mold ? { mold } : {}) });
+    mkdirSync(join(this.d.dirs.records, 'gate', o.product_id), { recursive: true });
+    writeFileSync(join(this.d.dirs.records, 'gate', o.product_id, `${version}.json`), JSON.stringify(result, null, 2));
+    const summary = `${result.passed ? 'Passed' : 'Refused'}: ${result.checks.filter((c) => c.ok && !c.skipped).length} of ${result.checks.filter((c) => !c.skipped).length} checks${result.note ? ` (${result.note})` : ''}.`;
+    await this.record(o, 'gate', `Gate ${version}`, summary, { [`gate/${version}.json`]: JSON.stringify(result, null, 2) }).catch(() => undefined);
+    this.d.log?.('gate', { product_id: o.product_id, version, passed: result.passed, note: result.note });
+    if (!result.passed) {
+      await this.d.supervisor.stop?.(o.product_id, version).catch(() => undefined);
+      throw new Error(`gate refused ${version}: ${result.note ?? 'checks failed'}`);
+    }
+  }
+
   private async startVersion(o: OrderRow, version: string, policy: AnyPolicy | PolicyConfig): Promise<number> {
     const app = this.profileOf(o)?.app ?? this.d.app;
     const file = this.policyFile(o.product_id, version);
@@ -287,6 +343,7 @@ export class InterimRunner {
     let asked = 0;
     const answers: string[] = [];
     const qa: string[] = [];
+    const answered: Array<{ persona_id: string; question: string; answer: string }> = [];
     for (const p of personas) {
       const own = byRole.find((r) => r.match.test(p.role))?.questions ?? [generic];
       const qs = [...p.suggested, ...own.filter((q) => !p.suggested.includes(q))];
@@ -304,20 +361,25 @@ export class InterimRunner {
         const text = answerText(answer);
         answers.push(text);
         qa.push(`### ${p.id}: ${question}\n\n${text}\n`);
+        answered.push({ persona_id: p.id, question, answer: text });
         appendJsonl(join(this.d.dirs.records, 'conversations', o.product_id, `${o.order_id}.jsonl`), { at: new Date().toISOString(), order_id: o.order_id, persona_id: p.id, question, answer: text });
       }
     }
 
     await this.readPolicyPages(world, o);
     if (profile?.readTools?.length) await this.recordFacts(world, o, profile.readTools);
-    await this.record(o, 'discovery', 'Discovery: questions and answers', `${asked} questions to ${personas.length} people.`, {
+    const mold = buildMold({ productId: o.product_id, client: o.client_name ?? o.product_id, purpose: (o.request_text ?? '').slice(0, 2000), answers: answered, policyPages: this.recordedPages(o) });
+    const moldText = this.saveMold(mold);
+    await this.record(o, 'discovery', 'Discovery: questions and answers', `${asked} questions to ${personas.length} people; ${mold.rules.length} rules in mold.yaml.`, {
       'discovery/questions.md': `# Discovery for ${o.product_id}\n\n${qa.join('\n')}`,
+      'mold.yaml': moldText,
     });
     this.d.store.setState(o.order_id, 'deploying', { stage: 'start 1.0.0', note: `${asked} questions asked` });
     const version = '1.0.0';
     const approvalChannel = await this.learnApprovalChannel(world, o, answers);
     const policy: AnyPolicy | PolicyConfig = { ...(profile?.initialPolicy ?? POLICY_V1), ...(approvalChannel ? { approvalChannel } : {}) };
     const port = await this.startVersion(o, version, policy);
+    await this.gateOrRefuse(o, version, mold);
     await this.d.registry.switchLive(o.product_id, version, port);
     const deskName = profile ? `hand-written ${profile.name} desk (${profile.app.dir.split(/[\\/]/).slice(-2).join('/')}), policy ${policy.version}` : 'hand-written refund desk (apps/halden-desk), policy v1';
     const recorded = await this.record(o, 'build', `Build ${version}`, `${deskName[0]!.toUpperCase()}${deskName.slice(1)}.`, {
@@ -378,6 +440,13 @@ export class InterimRunner {
     const version = nextVersion(live.version);
     this.d.store.setState(o.order_id, 'deploying', { stage: `start ${version} beside ${live.version}` });
     const port = await this.startVersion(o, version, policy);
+    const prior = existsSync(this.moldFile(o.product_id, 'json')) ? (JSON.parse(readFileSync(this.moldFile(o.product_id, 'json'), 'utf8')) as Mold) : undefined;
+    const changeRule = buildMold({ productId: o.product_id, client: '', purpose: '', answers: [], changeOrders: [{ order_id: o.order_id, text: o.request_text ?? '' }] }).rules[0];
+    const mold: Mold | undefined = prior && changeRule
+      ? { ...prior, rules: [...prior.rules.filter((r) => !(r.sources.length === 1 && r.sources[0]!.kind === 'change_order' && r.sources[0]!.order_id === o.order_id)), { ...changeRule, id: `C${prior.rules.filter((r) => r.id.startsWith('C')).length + 1}` }] }
+      : prior;
+    if (mold) this.saveMold(mold);
+    await this.gateOrRefuse(o, version, mold);
     // The pointer moves at once; the old version drains in the background so reporting never waits on it.
     const retired = this.d.registry.switchLive(o.product_id, version, port).catch((e: unknown) => this.d.log?.('retire failed', { product_id: o.product_id, error: String(e).slice(0, 200) }));
     const recorded = await this.record(o, 'change', `Change ${version}`, `Change from ${live.version} to ${version}.`, {

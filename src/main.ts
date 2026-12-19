@@ -11,6 +11,7 @@ import { Supervisor } from './deploy/supervisor.ts';
 import { TrafficChannel } from './traffic/channel.ts';
 import { InterimRunner, type ClientProfile } from './orders/interimRunner.ts';
 import { LARKSPUR_GENERIC_QUESTION, LARKSPUR_QUESTIONS_BY_ROLE } from './orders/larkspurQuestions.ts';
+import { runGate } from './gate/gate.ts';
 import { createGitHubApp, githubConfigFrom } from './github/app.ts';
 import { createProductLedger, type ProductLedger } from './github/productLedger.ts';
 
@@ -64,6 +65,7 @@ const larkspur: ClientProfile = {
   initialPolicy: { version: process.env.LARKSPUR_POLICY_VERSION || 'observe-1', mode: process.env.LARKSPUR_MODE || 'observe' },
   readTools: ['kitchen_get_cutoffs'],
   approvalChannels: ['accounts', 'ops', 'office-orders'],
+  checks: join(ROOT, 'checks', 'larkspur', 'index.ts'),
 };
 
 const runner = new InterimRunner({
@@ -83,6 +85,7 @@ const runner = new InterimRunner({
   log,
   ledger,
   profiles: [larkspur],
+  gate: (x) => runGate(x),
 });
 
 const tools: FactoryTools = {
