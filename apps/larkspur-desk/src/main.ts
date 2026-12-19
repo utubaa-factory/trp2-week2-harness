@@ -2,6 +2,8 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { McpWorldClient, type WorldClient } from '@trp2/world';
 import { createObserverDesk, type Desk } from './observer.ts';
+import { createActDesk, type LarkspurPolicy } from './act.ts';
+import { LarkspurState } from './state.ts';
 import { createDeskServer } from './server.ts';
 
 /** One version of the Larkspur desk, started by the harness supervisor (same env contract as the Halden desk). */
@@ -15,7 +17,7 @@ const need = (k: string) => {
 const version = env.APP_VERSION ?? 'dev';
 const stateDir = need('STATE_DIR');
 mkdirSync(stateDir, { recursive: true }); // the trace was lost for the first 7 tickets of run 01a28da7 because this folder did not exist
-const policy = JSON.parse(readFileSync(need('POLICY_FILE'), 'utf8')) as { version: string; mode?: string };
+const policy = JSON.parse(readFileSync(need('POLICY_FILE'), 'utf8')) as LarkspurPolicy;
 // Every world answer and every delivery is kept beside the desk state: the evidence the real desk is built from.
 const trace = (rec: Record<string, unknown>) => {
   try {
@@ -39,7 +41,11 @@ const world: WorldClient = {
   tools: () => mcp.tools(),
 };
 
-const inner = createObserverDesk({ world, deadlineMs: Number(env.DELIVERY_DEADLINE_MS ?? 60_000) - 15_000, policyVersion: policy.version });
+const deadlineMs = Number(env.DELIVERY_DEADLINE_MS ?? 60_000) - 15_000;
+const inner: Desk =
+  policy.mode === 'act'
+    ? createActDesk({ world, state: new LarkspurState(join(stateDir, 'desk.sqlite')), policy, deadlineMs, log: (m, x) => console.log(JSON.stringify({ at: new Date().toISOString(), msg: m, ...x })) })
+    : createObserverDesk({ world, deadlineMs, policyVersion: policy.version });
 const desk: Desk = {
   ...inner,
   handle: async (dl) => {
