@@ -8,14 +8,14 @@ This describes the harness **as built**. Where the built harness differs from th
 Sim Hours ──HTTPS/MCP──> nginx ──> Front door (src/frontdoor)       Bearer + HMAC signature on every request
                                      │
    submit_order / order_status ──────┼──> Order store (SQLite) ──> Order runner (src/orders/interimRunner.ts)
-                                     │        new product: discovery → policy → start desk 1.0.0 → product repo → mark_build_complete
-                                     │        change:      new policy → start 1.1.0 beside 1.0.0 → switch → product repo → report_change_live
+                                     │        new product: discovery → mold → policy → start desk 1.0.0 → gate → switch → product repo → mark_build_complete
+                                     │        change:      new policy → mold + change rule → start 1.1.0 beside 1.0.0 → gate → switch → product repo → report_change_live
                                      │
    deliver ──────────────────────────┼──> Traffic channel (src/traffic/channel.ts)
                                      │        stored answer? return it · in flight? join it · else read live pointer once → forward
                                      │        → app version (child process on a local port, src/deploy/supervisor.ts)
                                      ▼
-                                Records: ledger/ conversations/ deliveries/ + one GitHub repo per product
+                                Records: ledger/ conversations/ deliveries/ molds/ gate/ + one GitHub repo per product
 ```
 
 The front door, order runner, traffic channel and records are general. The desk app is the only per-client part. The harness picks the desk through a **client profile** (`ClientProfile` in `src/orders/interimRunner.ts`), which holds:
@@ -24,7 +24,8 @@ The front door, order runner, traffic channel and records are general. The desk 
 - the discovery questions to ask each role;
 - the starting policy;
 - which read-only tools to record;
-- which approval channels to try.
+- which approval channels to try;
+- which checks gate its releases (§3a).
 
 Halden is the default profile. Larkspur is a second profile (`src/main.ts`).
 
@@ -43,16 +44,42 @@ The runner is durable: order state is in SQLite, so after a restart it resumes a
 
 **New product:**
 1. Read the world's view (`conversations/<product>/<order>.view.jsonl`).
-2. **Discovery.** Ask each persona the profile's single-topic questions for their role, plus each persona's own `suggested_questions`, capped at 40 of the 60 allowed. Every question and verbatim answer goes to `conversations/<product>/<order>.jsonl`. A refused question is logged and skipped; it never stops the build.
+2. **Discovery.** Ask each persona the profile's single-topic questions for their role, plus each persona's own `suggested_questions`, capped at 56 of the 60 allowed (`MAX_QUESTIONS`, `src/orders/haldenQuestions.ts`). Halden attempt 3 asked 46, each Larkspur order 45. Every question and verbatim answer goes to `conversations/<product>/<order>.jsonl`. A refused question is logged and skipped; it never stops the build.
 3. Read the policy pages when the world has them (`.policy.jsonl`), and any read-only facts the profile names (`.facts.jsonl`).
+3a. Write the **mold** from what was recorded (§3a) to `molds/<product>/mold.yaml` and to the product repo.
 4. **Approval channel.** Test candidate channels on the *practice* copy of the world. The profile's channels go first, then channels named in the answers, then approval-sounding names. Each probe is retried through outages, and a probe that fails for a reason unrelated to the channel doesn't stop the search. Halden attempt 1 lost all 5 approval cases to `channel_unknown`; this probe fixed that.
-5. Write the policy for 1.0.0, start the desk on a free local port, wait for `/health`, and set it live.
+5. Write the policy for 1.0.0, start the desk on a free local port and wait for `/health`. Run the **gate** on it (§3a). Only a version that passes is set live.
 6. Record the build in the product repo (§6), then call `mark_build_complete` with the release. The call is made before the result is saved: if the save is lost, the call is repeated and the world dedupes it. Saving first, then failing the call, would skip the call forever.
 
 **Change order:**
 - **Halden:** the change text is turned into a policy diff (`src/orders/changeDiff.ts`).
-- **Larkspur:** the request text is carried into the new policy as-is. The Larkspur desk is not built yet, so there is no parser to apply.
-- **Version switch:** version 1.1.0 starts beside 1.0.0 and the live pointer switches at once. `report_change_live` follows. The old version drains in the background: it is stopped once its in-flight deliveries finish, or after the delivery deadline plus 15 s.
+- **Larkspur:** the request text is carried into the new policy as-is (`changeRequests`), and the desk reads it into limits, the refund rule and cutoffs (`apps/larkspur-desk/src/changes.ts`). The change order is added to the mold as a `C` rule.
+- **Version switch:** version 1.1.0 starts beside 1.0.0 and goes through the gate while 1.0.0 keeps serving. If it passes, the live pointer switches at once; if it is refused, 1.1.0 is stopped, 1.0.0 stays live and the order fails with the gate's note. `report_change_live` follows. The old version drains in the background: it is stopped once its in-flight deliveries finish, or after the delivery deadline plus 15 s.
+
+## 3a. Mold, checks and gate (where the checks live)
+
+**Mold** (`src/gate/mold.ts`). After discovery the harness writes `molds/<product>/mold.yaml` (and `mold.json`), and commits `mold.yaml` to the product repo:
+- `R` rules: every discovery answer that states a rule, verbatim, with every persona and question that drew it. Answers that only set the scene ("At 09:00: …") or redirect ("Ask me about …") are counted in `not_rules`, not dropped silently.
+- `P` rules: each policy page's text, with its page id and date.
+- `C` rules: each change order's text, with its order id, added when the change arrives.
+
+Rule text is never paraphrased, so each rule traces back to a line in `conversations/`.
+
+**Checks live in this repository, in `checks/<desk>/index.ts`**, outside the desk apps' folders (`checks/larkspur/` for the Larkspur desk; `checks/types.ts` for the shape). Each check:
+- names the rule it tests, in the client's words;
+- carries a pattern saying which mold rules it covers;
+- says which policies it applies to (a change-order check applies only to a version whose policy carries that change; the read-only observer policy has none);
+- drives the desk's delivery handler against a fake world (`checks/larkspur/world.ts`, shaped like the live data of runs `01a28da7` and `01a28de4`), never the practice or live world.
+
+**Gate** (`src/gate/gate.ts`, `src/gate/runChecks.ts`). Between starting a version and switching traffic to it, the runner calls the gate. The gate runs the profile's checks in a child process (90 s limit) with the policy file of that version, and writes `gate/<product>/<version>.json`:
+- the commit, every check's result and time, and why it refused;
+- coverage: each mold rule and the checks that cover it, and the rules no check covers.
+
+The record also goes to the product repo as `gate/<version>.json`. A version is switched live only if every applicable check passes. Checks that do not load also refuse the release.
+
+How we know the checks catch bugs: two bugs were planted in a copy of the desk on 19 Dec. A hundredfold approval limit made `approval-at-300` fail; pricing named items as meals made three checks fail (€12.50 refunded instead of €4.00 or €3.50). See `test/gate.test.ts` for the gate's own tests.
+
+Profiles without checks (the Halden default and the contract-check orders it serves) go live ungated, as before.
 
 ## 4. World calls
 
@@ -108,15 +135,19 @@ How it works:
 - **Approvals:** the first decision on an approval is final, and `teamchat_get_approval` has the last word.
 - **Hand-off:** an unclear ticket goes to a person.
 
-**`apps/larkspur-desk`:** read-only observer mode. On each ticket it reads the ticket, order, subscription, payments, related tickets and kitchen cut-offs, then records them and takes no action. Its trace goes to `world-calls.jsonl`. It refuses any tool that isn't on its read list. It exists to learn Larkspur's rules safely on the first run, because the brief gives no rules.
+**`apps/larkspur-desk`** has two modes, chosen by the policy (`LARKSPUR_MODE` on the server):
+- **observe** (attempt 1): reads the ticket, order, subscription, payments, related tickets and cutoffs, records them, and takes no action. It refuses any tool not on its read list. It was used to learn the rules safely, because the brief gives none.
+- **act** (from attempt 2, `apps/larkspur-desk/src/act.ts`): classifies each ticket (`apps/larkspur-desk/src/classify.ts`) and acts on the rules the team gave. It merges duplicates and acts once. It refunds missing items to the card at the item's line price (the meal price when an order lists no lines). Spoiled items get store credit only with a photo; without one it asks and moves no money. Office customers and refunds of €300 or more wait for approval. It applies skips and pauses against the Irish-time cutoffs (`apps/larkspur-desk/src/calendar.ts`), refuses swaps into a declared allergen, and files the packing report. Plans and outcomes are saved per ticket (`apps/larkspur-desk/src/state.ts`), and every write carries an idempotency key.
 
 ## 8. Designed but not built
 
 | Design (spec §) | Status | Why |
 |---|---|---|
 | Agents build each app through analyse → plan → implement → evaluate stages, routed per stage (6.3) | **Not built** | The interim needed a working path end to end first. The time went into making that path correct: 100 on Halden. |
-| Examiner writes hidden checks from the rules; a gate releases only if they pass; mutation record (6.3) | **Not built** | It depends on the stage loop |
-| `mold.yaml` with each rule's source (6.2) | **Partly.** The policy JSON plus the verbatim discovery record stand in for it. | — |
+| A gate releases a version only if its checks pass (6.3) | **Built** for the Larkspur profile (§3a). The Halden profile has no checks and goes live ungated. | Built on 19 Dec, after Halden was final |
+| An examiner with its own model writes the checks from the mold's rules only, kept in a repo the builders cannot read (6.3) | **Not built.** The checks are written by hand in `checks/`, from the mold's rules, by the same people who wrote the desk. | There is no builder agent to hide them from (no stage loop) |
+| Mutation record per release (6.3) | **Not automated.** Two bugs were planted by hand once (§3a). | Time |
+| `mold.yaml` with each rule's source (6.2) | **Built** (§3a): written by the harness from the verbatim records. Products built before 19 Dec 14:30 UTC have none. | — |
 | `ledger/<product>.jsonl` with model, tokens and cost per stage (6.3) | **Partly.** `ledger/` holds orders, versions and deliveries. There are no model or token fields because no model was used. | — |
 | Sandbox image (`SIMHOURS_*` env, git remote, no Docker) (3) | **Not yet**; waiting for the sandbox instructions | — |
 
