@@ -88,7 +88,11 @@ export class McpWorldClient implements WorldClient {
       if ((!timedOut || dead) && used && this.client === used) {
         this.timeoutsInARow = 0;
         this.client = undefined;
-        void used.close().catch(() => undefined);
+        // New calls go to a fresh session at once, but the old one is closed only after the call time limit:
+        // closing it now would cut off every call still running on it (Larkspur attempt 3: 176 "Connection closed").
+        const old = used;
+        const t = setTimeout(() => void old.close().catch(() => undefined), (this.o.timeoutMs ?? 60_000) + 1_000);
+        t.unref?.();
       }
       const status = statusOf(e);
       const msg = e instanceof Error ? e.message : String(e);

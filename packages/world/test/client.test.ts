@@ -43,6 +43,10 @@ beforeAll(async () => {
       await new Promise((r) => setTimeout(r, 3000));
       return { content: [{ type: 'text', text: '{"late":true}' }] };
     });
+    mcp.registerTool('slowish', { inputSchema: {} }, async () => {
+      await new Promise((r) => setTimeout(r, 350));
+      return { content: [{ type: 'text', text: '{"slow":true}' }] };
+    });
     mcp.registerTool('refuses', { inputSchema: {} }, async () => ({
       isError: true,
       content: [{ type: 'text', text: 'refund exceeds remaining paid amount' }],
@@ -151,5 +155,18 @@ test('calls that keep timing out on a dead session reconnect instead of hanging 
     outcomes.push(await c.call('helpdesk_get_ticket', { ticket_id: `T${i}` }).then(() => 'ok', () => 'timeout'));
   stallSession = -1;
   expect(outcomes).toEqual(['timeout', 'timeout', 'ok']);
+  await c.close();
+});
+
+test('dropping a dead session does not cut off the calls still running on it (Larkspur attempt 3)', async () => {
+  const c = new McpWorldClient(url, 't', { timeoutMs: 400 });
+  await c.call('helpdesk_get_ticket', { ticket_id: 'warm' });
+  const results = await Promise.all([
+    c.call('hangs', {}).then(() => 'ok', () => 'timeout'),
+    c.call('hangs', {}).then(() => 'ok', () => 'timeout'),
+    new Promise((r) => setTimeout(r, 150)).then(() => c.call('slowish', {})).then(() => 'ok', (e) => `err ${(e as Error).message}`),
+  ]);
+  expect(results).toEqual(['timeout', 'timeout', 'ok']);
+  expect(await c.call('helpdesk_get_ticket', { ticket_id: 'after' })).toMatchObject({ ticket_id: 'after' });
   await c.close();
 });

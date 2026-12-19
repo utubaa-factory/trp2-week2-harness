@@ -7,6 +7,7 @@
 //   4. RELEASES.md matches scripts/releases.mjs
 //   5. every run in results/grades.json appears in RESULTS.md with the same composite
 //   6. every file path and commit id cited in CLAIMS.md, RESULTS.md, DESIGN.md and README.md exists
+//   7. every gate record names a recorded version, and every version of a gated product that took traffic passed its gate
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -82,6 +83,23 @@ for (const doc of ['CLAIMS.md', 'RESULTS.md', 'DESIGN.md', 'README.md']) {
   }
 }
 check('every path and commit cited in CLAIMS/RESULTS/DESIGN/README exists', p6);
+
+// 7. Gate records against the versions and deliveries.
+const p7 = [];
+const gateDir = join(root, 'gate');
+if (existsSync(gateDir)) {
+  for (const product of readdirSync(gateDir)) {
+    const passed = new Set();
+    for (const f of readdirSync(join(gateDir, product)).filter((f) => f.endsWith('.json'))) {
+      const g = JSON.parse(read(`gate/${product}/${f}`));
+      if (!known.has(`${product}@${g.version}`) && g.passed) p7.push(`gate/${product}/${f}: passed version ${g.version} is not in ledger/versions.jsonl`);
+      if (g.passed) passed.add(g.version);
+    }
+    for (const v of new Set((byProduct.get(product) ?? []).map((r) => r.served_by_version)))
+      if (!passed.has(v)) p7.push(`${product}@${v} served deliveries without a passing gate record`);
+  }
+}
+check('every gated version that took traffic passed its gate (gate/)', p7);
 
 console.log(failures.length ? `\n${failures.length} check(s) failed` : '\nall checks passed');
 process.exit(failures.length ? 1 : 0);
