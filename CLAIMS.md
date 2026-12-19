@@ -9,7 +9,7 @@ Each claim names the file that backs it. A claim with no file behind it is not m
 | C1 | The harness serves Factory contract v1 at `https://harness.utubaasystems.com/mcp` and passes Sim Hours's contract check. | `src/frontdoor/`; contract-check runs in [results/grades.json](results/grades.json) |
 | C2 | Every front-door request is checked for the bearer secret and an HMAC signature over the raw body. Each request is verified on its own. | `src/frontdoor/signature.ts`, `test/signature.test.ts`, `test/signature-std.test.ts` |
 | C3 | Orders are durable and idempotent: a repeated `submit_order` returns the first answer, and a restart resumes. | `src/orders/store.ts`, `test/orders.test.ts` |
-| C4 | Discovery: the harness asks each persona single-topic questions for their role (≤ 40 of 60) and records every answer verbatim. | `src/orders/haldenQuestions.ts`, `src/orders/larkspurQuestions.ts`, [conversations/](conversations) |
+| C4 | Discovery: the harness asks each persona single-topic questions for their role, within the 60-question budget per order (46 for Halden attempt 3, 45 for each Larkspur order), and records every question and answer verbatim. | `src/orders/haldenQuestions.ts`, `src/orders/larkspurQuestions.ts`, [conversations/](conversations) |
 | C5 | Halden attempt 3 surfaced 17 of 17 hidden requirements. | [runs/halden-1.md](runs/halden-1.md) (debrief axes), [conversations/halden-trail-41ae2d/](conversations/halden-trail-41ae2d) |
 | C6 | The approval channel is learned by testing candidates on the practice copy of the world, never assumed. | `src/orders/interimRunner.ts` (`learnApprovalChannel`), `test/runner.test.ts` |
 | C7 | Each delivery is answered exactly once, by exactly one version, including during a version switch. | `src/traffic/channel.ts`, `test/traffic.test.ts` ("switch under load"); Halden attempt 3: 48 of 48 exactly once ([runs/halden-1.md](runs/halden-1.md)) |
@@ -19,6 +19,8 @@ Each claim names the file that backs it. A claim with no file behind it is not m
 | C11 | Halden Trail: 100 / high on the final ranked attempt. | [results/grades.json](results/grades.json), [runs/halden-1.md](runs/halden-1.md) |
 | C12 | Model spend: $0. No run used a model. | [RESULTS.md](RESULTS.md#cost); `apps/halden-desk/src/main.ts` (model only with `ANTHROPIC_API_KEY`, unset on the server) |
 | C13 | No secret is in git. World tokens in the exported ledger are redacted. | `.gitignore`; `scripts/export-records.mjs` (redaction); [ledger/orders.jsonl](ledger/orders.jsonl) (`"[redacted]"`) |
+| C14 | Larkspur Pantry: best ranked attempt so far 71 / above average (attempt 2), up from 59 on the read-only scouting attempt. | [results/grades.json](results/grades.json), [RESULTS.md](RESULTS.md#larkspur-pantry-friday-ranked-best-of-9), [deliveries/01a28de4-fb8e-73b8-b4c7-10b7d7024b40.jsonl](deliveries/01a28de4-fb8e-73b8-b4c7-10b7d7024b40.jsonl) |
+| C15 | The records agree with each other: the ledger holds exactly the handled deliveries of every run, every delivery names a recorded version, the generated tables and RELEASES.md match their scripts, every grade is in RESULTS.md, and every file and commit these documents cite exists. | `scripts/verify-records.mjs` (`node scripts/verify-records.mjs`, exits 1 on any mismatch) |
 
 ## Disclosed gaps
 

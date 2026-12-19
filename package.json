@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "tsx src/main.ts",
-    "gh:check": "tsx src/github/check.ts"
+    "gh:check": "tsx src/github/check.ts",
+    "verify:records": "node scripts/verify-records.mjs"
   },
   "engines": {
     "node": ">=24"

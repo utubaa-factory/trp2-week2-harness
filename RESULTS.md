@@ -40,10 +40,22 @@ Cost was not measured, because no model gateway was used. [runs/halden-1.md](run
 
 ## Contract-check self-test (practice, not ranked)
 
-12 practice runs. Composites, in order:
-- **15 Dec:** 50, 0, 89, 100, 100.
-- **16 Dec:** 100, 100, 100, 100.
-- **18 Dec:** 100, 54, 100.
+12 practice runs, from [results/grades.json](results/grades.json):
+
+| Run | Started (UTC) | Composite | Tier |
+|---|---|---|---|
+| `01a27bd2` | 2026-12-15 22:28 | 50 | average |
+| `01a27be3` | 2026-12-15 22:46 | 0 | non_existent |
+| `01a27be8` | 2026-12-15 22:52 | 89 | high |
+| `01a27bf3` | 2026-12-15 23:04 | 100 | high |
+| `01a27bfd` | 2026-12-15 23:15 | 100 | high |
+| `01a27d9b` | 2026-12-16 06:47 | 100 | high |
+| `01a27dbb` | 2026-12-16 07:22 | 100 | high |
+| `01a27dcb` | 2026-12-16 07:39 | 100 | high |
+| `01a27e05` | 2026-12-16 08:44 | 100 | high |
+| `01a28932` | 2026-12-18 12:49 | 100 | high |
+| `01a28aed` | 2026-12-18 20:52 | 54 | average |
+| `01a28afc` | 2026-12-18 21:08 | 100 | high |
 
 What the low scores were:
 - **15 Dec (0, 50, 89):** the first wiring runs.
