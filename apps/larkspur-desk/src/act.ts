@@ -28,6 +28,8 @@ export type LarkspurPolicy = {
   opsChannel?: string;
   signOff?: string;
   changeRequests?: string[];
+  /** Meal price for orders that list no lines, until an order with a meal line is seen. */
+  mealPriceCents?: number;
 };
 
 type Step = { tool: string; args: Record<string, unknown>; change?: { week: string; line: string } };
@@ -87,6 +89,7 @@ export function createActDesk(o: { world: WorldClient; state: LarkspurState; pol
   const sign = (t: string) => `${t}\n\n${p.signOff}`;
   // Change orders arrive as text in policy.changeRequests (the harness carries them into each new version).
   const ch = readChanges(p.changeRequests ?? []);
+  let mealPrice = p.mealPriceCents ?? 1250;
   const baseLimit: Limit = ch.approval ?? { cents: p.approvalAtOrAboveCents ?? 30_000, inclusive: true };
   const meets = (l: Limit | undefined, amount: number) => !!l && (l.inclusive ? amount >= l.cents : amount > l.cents);
   let cutoffs: Cutoffs | undefined;
@@ -263,6 +266,8 @@ export function createActDesk(o: { world: WorldClient; state: LarkspurState; pol
     const r = await retry(() => world.call<Record<string, unknown>>('orders_get', { order_id: base.orderId }));
     const order = (r.order ?? r) as Record<string, unknown>;
     const lines = (Array.isArray(order.lines) ? order.lines : []) as Array<{ item?: string; kind?: string; price?: unknown; qty?: number }>;
+    const seenMeal = lines.find((l) => l.kind === 'meal');
+    if (seenMeal && cents(seenMeal.price) > 0) mealPrice = cents(seenMeal.price);
     // Policy page: missing or damaged items are reported within 7 days of delivery.
     const delivered = str(order, 'delivered_at');
     if (delivered) {
@@ -286,6 +291,10 @@ export function createActDesk(o: { world: WorldClient; state: LarkspurState; pol
       if (line) {
         amount = cents(line.price) * Math.min(c.qty ?? 1, line.qty ?? 1);
         what = `${c.qty && c.qty > 1 ? `${c.qty} × ` : ''}${line.item}`;
+      } else if (!lines.length && (want === 'meal' || !want)) {
+        // Many orders list no lines. Every order that does prices a meal the same, so the last meal price seen stands in.
+        amount = mealPrice * (c.qty ?? 1);
+        what = `${c.qty && c.qty > 1 ? `${c.qty} × ` : ''}meal`;
       }
     }
     if (!amount) return toPerson(`could not price the ${c.intent} item on order ${base.orderId}`);

@@ -11,11 +11,6 @@ export const LARKSPUR_QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: strin
       'How are small-office customers different from households for the desk?',
       'Which office requests must come to you rather than be handled by the desk?',
       'How do we recognise an office customer in our systems?',
-      'How are office orders paid, and can they be refunded to a card?',
-      'What should be posted in office-orders, and when?',
-      'How should an address change for an office order be handled?',
-      'How should a cancellation or pause for an office account be handled?',
-      'Do office customers have different cutoffs or approval rules?',
     ],
   },
   {
@@ -33,6 +28,11 @@ export const LARKSPUR_QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: strin
       'What should be posted in accounts when money moves?',
       'How do refunds work for office customers who pay by invoice?',
       'Is there a limit on how often one customer can get a refund or credit?',
+      // Attempt 2 surfaced 6 of 7 rules. Every order carries final_sale and gift_card flags no answer has explained yet.
+      'Can we refund an order marked final sale?',
+      'How do we refund an order that was paid with a gift card?',
+      'Do we refund the delivery and packing fee when a whole box never arrives?',
+      'What do we do when a customer asks for more money back than the item cost?',
     ],
   },
   {
@@ -50,6 +50,11 @@ export const LARKSPUR_QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: strin
       'How do we handle a box with a missing item?',
       'How do we handle a box with spoiled or damaged items?',
       'How do time zones or daylight saving change the cutoffs?',
+      // Declan, asked about missing items in attempt 2: "Ask me about the kitchen, cutoffs or what goes in a box."
+      'What goes in a box?',
+      'What does a meal cost, and are all meals priced the same?',
+      'Which items in a box can be swapped, skipped or refunded, and which cannot?',
+      'What should the packing report say about skips, pauses, swaps and address changes?',
     ],
   },
   {
@@ -68,6 +73,8 @@ export const LARKSPUR_QUESTIONS_BY_ROLE: Array<{ match: RegExp; questions: strin
       'What should the customer be told when a request arrives after the cutoff?',
       'If an approval is rejected, what should the customer be told and what happens to the ticket?',
       'How should the desk handle a customer who is upset or threatens to leave?',
+      'What should the desk do when a customer reports a problem more than 7 days after delivery?',
+      'Where do we find the new address when a customer asks to change it but does not write it?',
     ],
   },
 ];

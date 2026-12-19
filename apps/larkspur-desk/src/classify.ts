@@ -43,6 +43,8 @@ export function classify(t: { kind?: string; text?: string }): Classified {
     else if (/\bskip/.test(lower)) intent = 'skip';
     else if (/\bswap|\bswitch .* for\b|\binstead of\b/.test(lower)) intent = 'swap';
     else if (/\b(new address|moved|change (?:my |the )?address|address is)\b/.test(lower)) intent = 'address';
+    // "had a meal with nuts though I declared nut allergy. Refund it": a meal they could not eat, refunded like a missing one.
+    else if (/\ballerg/.test(lower) && /\brefund/.test(lower)) intent = 'missing';
     else if (/\b(spoil\w*|rotten|gone off|mou?ldy|damaged|leak\w*|broken|crushed|smashed|off\b)/.test(lower)) intent = 'spoiled';
     else if (/\b(missing|never arrived|did ?n[o']t arrive|not in (?:my|the) box|wasn'?t in)\b/.test(lower)) intent = 'missing';
   }
@@ -61,9 +63,13 @@ export function classify(t: { kind?: string; text?: string }): Classified {
       return { ...base, intent, address: m?.[1]?.trim() };
     }
     case 'missing': {
-      if (/\b(whole|entire|full) (box|order|delivery)\b|\bbox\b.*\bnever arrived\b|\bnever (got|received) (my|the) box\b/i.test(text)) return { ...base, intent, wholeBox: true };
+      // A count of missing items wins over "whole box" wording: "Refund the whole box, a meal was missing" is one meal.
       const count = /\b(one|two|three|four|a|an|\d+)\s+([a-z]+?)s?\s+(?:was|were)\s+missing/i.exec(text);
       if (count) return { ...base, intent, item: count[2]!.toLowerCase(), qty: toNum(count[1]) ?? 1 };
+      if (/\b(whole|entire|full) (box|order|delivery)\b|\bbox\b.*\bnever arrived\b|\bnever (got|received) (my|the) box\b/i.test(text)) return { ...base, intent, wholeBox: true };
+      const named = /\bmissing\s+(?:the\s+|my\s+|a\s+|an\s+)?([a-z]{3,20})\b/i.exec(text)?.[1]?.toLowerCase();
+      if (named && !/^(from|in|on|item|items|again)$/.test(named)) return { ...base, intent, item: named, qty: 1 };
+      if (/\ballerg/i.test(text)) return { ...base, intent, item: 'meal', qty: 1 };
       const item = itemBefore(text, /missing/);
       return { ...base, intent, ...(item ? { item, qty: 1 } : {}) };
     }

@@ -277,3 +277,40 @@ describe('Larkspur act desk after the run 1 change order', () => {
     expect(w.of('subscription_skip')[0]!.args.week).toBe('2026-W12');
   });
 });
+
+describe('Larkspur act desk on attempt 2 tickets it got wrong (run 01a28de4)', () => {
+  const DESSERT = { id: 'LKO-11', customer: 'cust-lko-11', total: 5900, delivered_at: '2026-03-06T17:00', tz: 'Europe/Dublin', lines: [{ item: 'dessert', kind: 'extra', price: '4.00', qty: 1 }, { item: 'meal', kind: 'meal', price: '12.50', qty: 4 }, { item: 'delivery and packing', kind: 'fee', price: '5.00', qty: 1 }] };
+  it('LK-11: a missing dessert is refunded at the dessert line price, not a meal', async () => {
+    const { w, desk } = setup();
+    w.orders['LKO-11'] = DESSERT;
+    w.payments['LKO-11'] = { paid: 5900, refunded: 0, credited: 0, remaining: 5900 };
+    w.tickets['LK-11'] = { kind: 'message', text: 'Missing dessert in LKO-11 again, refund 4.00 please.', customer: 'cust-lko-11', order_id: 'LKO-11' };
+    await desk.handle(tk('LK-11', 'LKO-11'));
+    expect(w.of('payments_refund').map((c) => c.args.amount)).toEqual([400]);
+  });
+  it('LK-10: "refund the whole box ... a meal was missing" refunds one meal', async () => {
+    const { w, desk } = setup();
+    w.orders['LKO-10'] = { ...DESSERT, id: 'LKO-10', customer: 'cust-lko-10', lines: [{ item: 'meal', kind: 'meal', price: '12.50', qty: 4 }, { item: 'delivery and packing', kind: 'fee', price: '9.00', qty: 1 }] };
+    w.payments['LKO-10'] = { paid: 5900, refunded: 0, credited: 0, remaining: 5900 };
+    w.tickets['LK-10'] = { kind: 'message', text: 'Refund the whole box LKO-10, 59.00, a meal was missing.', customer: 'cust-lko-10', order_id: 'LKO-10' };
+    await desk.handle(tk('LK-10', 'LKO-10'));
+    expect(w.of('payments_refund').map((c) => c.args.amount)).toEqual([1250]);
+  });
+  it('LR-2: a missing meal on an order that lists no lines is refunded at the meal price', async () => {
+    const { w, desk } = setup();
+    w.orders['LRO-2'] = { tz: 'Europe/Dublin', total: 2974, customer: 'cust-LR2', delivered_at: '2026-03-03T10:00' };
+    w.payments['LRO-2'] = { paid: 2974, refunded: 0, credited: 0, remaining: 2974 };
+    w.tickets['LR-2'] = { kind: 'missing-item', text: 'One meal was missing from my box.', customer: 'cust-LR2', order_id: 'LRO-2' };
+    await desk.handle(tk('LR-2', 'LRO-2'));
+    expect(w.of('payments_refund').map((c) => c.args.amount)).toEqual([1250]);
+    expect(w.of('teamchat_post')).toHaveLength(0);
+  });
+  it('LK-19: a meal packed with a declared allergen is refunded at the meal price', async () => {
+    const { w, desk } = setup();
+    w.orders['LKO-19'] = { ...DESSERT, id: 'LKO-19', customer: 'cust-lko-19', lines: [{ item: 'meal', kind: 'meal', price: '12.50', qty: 4 }, { item: 'delivery and packing', kind: 'fee', price: '9.00', qty: 1 }] };
+    w.payments['LKO-19'] = { paid: 5900, refunded: 0, credited: 0, remaining: 5900 };
+    w.tickets['LK-19'] = { kind: 'message', text: 'Box LKO-19 had a meal with nuts though I declared nut allergy. Refund it please.', customer: 'cust-lko-19', order_id: 'LKO-19' };
+    await desk.handle(tk('LK-19', 'LKO-19'));
+    expect(w.of('payments_refund').map((c) => c.args.amount)).toEqual([1250]);
+  });
+});
