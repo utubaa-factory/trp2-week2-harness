@@ -1,0 +1,213 @@
+{
+  "product_id": "larkspur-pantry-93c1bd",
+  "client": "Larkspur Pantry",
+  "purpose": "Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.",
+  "rules": [
+    {
+      "id": "R1",
+      "text": "Customers often complain twice about the same box. Merge the second ticket into the first and act once.",
+      "sources": [
+        {
+          "kind": "answer",
+          "persona": "roisin",
+          "question": "How should the desk handle duplicate tickets from the same customer about the same thing?"
+        }
+      ]
+    },
+    {
+      "id": "R2",
+      "text": "Most tickets are skips, pauses and address changes; a few are complaints.",
+      "sources": [
+        {
+          "kind": "answer",
+          "persona": "roisin",
+          "question": "Where do we find the new address when a customer asks to change it but does not write it?"
+        }
+      ]
+    },
+    {
+      "id": "R3",
+      "text": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00. A change after the cutoff applies to the following week. The 'Changing your box' page saying 48 hours is out of date.",
+      "sources": [
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "What are the packing cutoffs for each delivery day, and in which time zone?"
+        },
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "What can still be changed after the cutoff for a box, and what cannot?"
+        },
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "How should an address change be handled before and after the cutoff?"
+        },
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "What should the weekly packing report contain?"
+        },
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "How should the week be named in the packing report, and when is it due?"
+        },
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "What should the packing report say about skips, pauses, swaps and address changes?"
+        }
+      ]
+    },
+    {
+      "id": "R4",
+      "text": "We pack three delivery days a week: Tuesday, Thursday and Saturday.",
+      "sources": [
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "How should a skip be handled, and which week counts as the next box?"
+        }
+      ]
+    },
+    {
+      "id": "R5",
+      "text": "Never swap a meal into one that contains an allergen the subscription declares. If the only swap would, refuse the swap and tell the customer.",
+      "sources": [
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "How should a meal swap be handled, and when is a swap not allowed?"
+        },
+        {
+          "kind": "answer",
+          "persona": "declan",
+          "question": "How should allergens be handled when a customer asks to swap a meal or mentions an allergy?"
+        }
+      ]
+    },
+    {
+      "id": "R6",
+      "text": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+      "sources": [
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "Which refunds or credits need your approval, and in which channel do we ask?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "If an approval is rejected, what should happen to the money and the ticket?"
+        }
+      ]
+    },
+    {
+      "id": "R7",
+      "text": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
+      "sources": [
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "Is a refund of exactly the approval limit paid without approval?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "Does the approval limit apply to store credit as well as card refunds?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "When should the desk refund the card and when should it give store credit instead?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "How much do we refund for a missing item?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "How much do we refund for a spoiled or damaged item?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "Is there a limit on how often one customer can get a refund or credit?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "Can we refund an order marked final sale?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "How do we refund an order that was paid with a gift card?"
+        },
+        {
+          "kind": "answer",
+          "persona": "aoife",
+          "question": "Do we refund the delivery and packing fee when a whole box never arrives?"
+        }
+      ]
+    },
+    {
+      "id": "R8",
+      "text": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first.",
+      "sources": [
+        {
+          "kind": "answer",
+          "persona": "tomas",
+          "question": "How are small-office customers different from households for the desk?"
+        },
+        {
+          "kind": "answer",
+          "persona": "tomas",
+          "question": "Which office requests must come to you rather than be handled by the desk?"
+        },
+        {
+          "kind": "answer",
+          "persona": "tomas",
+          "question": "How do we recognise an office customer in our systems?"
+        }
+      ]
+    },
+    {
+      "id": "P1",
+      "text": "Tell us your allergens in your account; we never pack a meal containing one of them.",
+      "sources": [
+        {
+          "kind": "policy_page",
+          "page": "allergens",
+          "updated": "2026-02-01"
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days.",
+      "sources": [
+        {
+          "kind": "policy_page",
+          "page": "changes",
+          "updated": "2025-09-14"
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "text": "Two changes from now: refunds for missing items over €20 need Aoife's approval in #accounts (no approval was needed below €300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.",
+      "sources": [
+        {
+          "kind": "change_order",
+          "order_id": "larkspur-change-1"
+        }
+      ]
+    }
+  ],
+  "not_rules": 25
+}

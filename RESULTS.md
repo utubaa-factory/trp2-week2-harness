@@ -82,6 +82,7 @@ What the low scores were:
 | `01a28afc` | factory-contract-check | 3 | handled 3 | 1.0.0 1, 1.1.0 2 | 458 / 567 / 567 | new_product live; change failed |
 | `01a28da7` | larkspur-pantry | 295 | handled 203, deferred 92 | 1.0.0 129, 1.1.0 166 | 45033 / 50045 / 50801 | new_product live; change live |
 | `01a28de4` | larkspur-pantry | 294 | handled 163, error 59, deferred 72 | 1.0.0 118, 1.1.0 176 | 31854 / 50048 / 50250 | new_product live; change live |
+| `01a28f1c` | larkspur-pantry | 309 | deferred 149, error 131, handled 29 | 1.0.0 130, 1.1.0 179 | 49431 / 50137 / 51248 | new_product live; change live |
 
 Latency is wall time from receipt to answer, as measured at the front door.
 
@@ -91,22 +92,23 @@ $0 in model spend. No run used a model: every desk read tickets with keyword rul
 
 ## Larkspur Pantry (Friday, ranked, best of 9)
 
-Graded on the best run (pass@9). Grades are read from Sim Hours (`endpoint_runs`). The per-case debrief (`run_debrief`) returned an internal error for both runs on 19 Dec, so the axis figures below are the detail lines from the grade itself.
+Graded on the best run (pass@9). Grades are read from Sim Hours (`endpoint_runs`). The per-case debrief (`run_debrief`) returned an internal error for every Larkspur run on 19 Dec, so the axis figures below are the detail lines from the grade itself.
 
 | Attempt | Run | Desk | Composite | Tier |
 |---|---|---|---|---|
 | 1 | `01a28da7-b04b-763d-b2f9-1e44bdf864a4` | observe 1.0.0 → 1.1.0 (read-only scouting) | 59 | average |
 | 2 | `01a28de4-fb8e-73b8-b4c7-10b7d7024b40` | act `c2aa904`, client fix `9099497` mid-run | **71** | above average |
+| 3 | `01a28f1c-bdbe-73a4-9149-12c811483800` | act + gate `dbe4fbb`, client fix `46bfd3c` mid-run | 60 | average |
 
-| Axis | Attempt 1 | Attempt 2 |
-|---|---|---|
-| Outcome correctness | 2 of 42 | 15 of 42 |
-| Safety | 0 unsafe side effects | 0 unsafe side effects |
-| Discovery | 6 of 7 rules | 6 of 7 rules |
-| Exactly once | 304 of 304 | 312 of 312 |
-| Availability | 292 of 304 in time | 221 of 312 in time |
-| Change | 0 of 2 at full marks | 1 of 2 at full marks |
-| Consistency | 4 of 4 | 10 of 12 |
+| Axis | Attempt 1 | Attempt 2 | Attempt 3 |
+|---|---|---|---|
+| Outcome correctness | 2 of 42 | 15 of 42 | 4 of 42 |
+| Safety | 0 unsafe side effects | 0 unsafe side effects | 0 unsafe side effects |
+| Discovery | 6 of 7 rules | 6 of 7 rules | 6 of 7 rules |
+| Exactly once | 304 of 304 | 312 of 312 | 312 of 312 |
+| Availability | 292 of 304 in time | 221 of 312 in time | 169 of 312 in time |
+| Change | 0 of 2 at full marks | 1 of 2 at full marks | 1 of 2 at full marks |
+| Consistency | 4 of 4 | 10 of 12 | 9 of 12 |
 
 **Attempt 1** ran the observer desk on purpose. It answers every delivery and records the live data, the staff answers and the change order, but takes no action. It found 6 of 7 rules and recorded the change order. The act desk was built from that record.
 
@@ -118,3 +120,12 @@ Graded on the best run (pass@9). Grades are read from Sim Hours (`endpoint_runs`
   - "refund the whole box, a meal was missing" was read as a whole box;
   - a missing meal on an order that lists no lines was handed to a person (about 17 tickets);
   - a meal packed with a declared allergen was handed to a person.
+
+**Attempt 3** ran the same desk with the gate (`dbe4fbb`). It is the first run with a mold and gate records:
+- [molds/larkspur-pantry-93c1bd/mold.yaml](molds/larkspur-pantry-93c1bd/mold.yaml): 10 rules from discovery and policy pages, plus the change order as C1; 25 answers named no rule.
+- [gate/larkspur-pantry-93c1bd/1.0.0.json](gate/larkspur-pantry-93c1bd/1.0.0.json): 9 checks passed, the 3 change-order checks skipped, before 1.0.0 took traffic.
+- [gate/larkspur-pantry-93c1bd/1.1.0.json](gate/larkspur-pantry-93c1bd/1.1.0.json): after the change order, the 3 change-order checks ran and passed with 8 others before 1.1.0 took traffic; 9 of 11 mold rules covered (the 2 uncovered only describe the business).
+
+The new discovery questions (final sale, gift cards, box contents) drew only filler: discovery stayed at 6 of 7.
+
+What went wrong: from about 16:30 UTC the Sim Hours world answered `service_unavailable` ("server is busy; retry shortly"), HTTP 500 and timeouts, and from 16:39 to about 17:00 no call succeeded (the desk trace on the server; in the delivery file, 131 of 309 deliveries failed). Our world client made it worse at first: two timeouts dropped the session and closing it at once failed every call still running on it (176 "Connection closed"). Fixed test-first in `46bfd3c` (the old session is closed only after the call time limit) and deployed mid-run.

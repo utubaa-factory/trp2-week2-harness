@@ -602,10 +602,52 @@
       },
       "orders": [
         {
-          "order_id": "larkspur-order-1",
+          "order_id": "larkspur-order-1@01a28de4-fb8e-73b8-b4c7-10b7d7024b40",
           "kind": "new_product",
           "state": "live",
           "note": "version 1.0.0 on port 39643",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "larkspur-change-1@01a28de4-fb8e-73b8-b4c7-10b7d7024b40",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a28f1c-bdbe-73a4-9149-12c811483800",
+      "product_id": "larkspur-pantry-93c1bd",
+      "scenario": "larkspur-pantry",
+      "deliveries": 309,
+      "by_kind": {
+        "ticket.created": 298,
+        "refund.settled": 8,
+        "schedule.packing_report": 1,
+        "approval.decided": 2
+      },
+      "by_status": {
+        "deferred": 149,
+        "error": 131,
+        "handled": 29
+      },
+      "by_version": {
+        "1.0.0": 130,
+        "1.1.0": 179
+      },
+      "latency_ms": {
+        "p50": 49431,
+        "p95": 50137,
+        "max": 51248
+      },
+      "orders": [
+        {
+          "order_id": "larkspur-order-1",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 43205",
           "version": "1.0.0"
         },
         {

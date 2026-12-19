@@ -1,5 +1,5 @@
 {
-  "source": "Sim Hours endpoint_runs for endpoint ff024daf-697c-4109-86fc-dca5a015394e (trp2-harness-door), fetched 2026-12-19 13:00 UTC",
+  "source": "Sim Hours endpoint_runs for endpoint ff024daf-697c-4109-86fc-dca5a015394e (trp2-harness-door), fetched 2026-12-19 17:35 UTC",
   "assignments": {
     "halden-trail": "7a243195-b2b5-4e63-b48c-8d0961ebd4ed (ranked, best of 5)",
     "factory-contract-check": "f11de1e0-e498-4ab1-a1eb-828ba7622c5d (practice self-test)",
@@ -129,6 +129,14 @@
       "tier": "above_average",
       "started_at": "2026-12-19T10:42:04.101875+00:00",
       "closed_at": "2026-12-19T11:51:15.310580+00:00"
+    },
+    {
+      "run_id": "01a28f1c-bdbe-73a4-9149-12c811483800",
+      "scenario": "larkspur-pantry",
+      "composite": 60,
+      "tier": "average",
+      "started_at": "2026-12-19T16:22:35.376823+00:00",
+      "closed_at": "2026-12-19T17:10:22.836258+00:00"
     }
   ]
 }

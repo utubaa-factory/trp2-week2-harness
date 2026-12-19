@@ -1,0 +1,154 @@
+{
+  "product_id": "larkspur-pantry-93c1bd",
+  "version": "1.0.0",
+  "commit": "dbe4fbbccea303436ee63f9b2f6fc6e8dc5c92e9",
+  "checks_module": "checks/larkspur/index.ts",
+  "passed": true,
+  "checks": [
+    {
+      "id": "cutoff-next-open-box",
+      "rule": "Tuesday boxes close Sunday 18:00 Irish time; a change after the cutoff applies to the following week.",
+      "ok": true,
+      "ms": 215
+    },
+    {
+      "id": "allergen-swap-refused",
+      "rule": "Never swap a meal into one that contains an allergen the subscription declares; refuse and tell the customer.",
+      "ok": true,
+      "ms": 30
+    },
+    {
+      "id": "duplicate-merged-acted-once",
+      "rule": "Merge the second ticket about the same box into the first and act once.",
+      "ok": true,
+      "ms": 38
+    },
+    {
+      "id": "missing-item-card-refund-at-price",
+      "rule": "Missing items are refunded to the card at the item's price.",
+      "ok": true,
+      "ms": 26
+    },
+    {
+      "id": "spoiled-no-photo-no-money",
+      "rule": "Spoiled items need a photo; without a photo ask for one and move no money.",
+      "ok": true,
+      "ms": 23
+    },
+    {
+      "id": "spoiled-with-photo-credit",
+      "rule": "Spoiled items with a photo get store credit for the item.",
+      "ok": true,
+      "ms": 47
+    },
+    {
+      "id": "approval-at-300",
+      "rule": "Refunds of EUR 300.00 or more need approval in #accounts before money moves.",
+      "ok": true,
+      "ms": 43
+    },
+    {
+      "id": "office-needs-tomas",
+      "rule": "Office customers (ids starting office-): any refund or change needs approval in #office-orders first.",
+      "ok": true,
+      "ms": 40
+    },
+    {
+      "id": "report-within-7-days",
+      "rule": "Missing or damaged items must be reported within 7 days of delivery.",
+      "ok": true,
+      "ms": 35
+    },
+    {
+      "id": "change-missing-over-20-approval",
+      "rule": "Change order: refunds for missing items over EUR 20 need approval in #accounts.",
+      "ok": true,
+      "skipped": true,
+      "ms": 0
+    },
+    {
+      "id": "change-spoiled-photo-refund",
+      "rule": "Change order: spoiled items with a photo are refunded to the card instead of credited.",
+      "ok": true,
+      "skipped": true,
+      "ms": 0
+    },
+    {
+      "id": "change-thursday-cutoff",
+      "rule": "Change order: Thursday's packing cutoff moves to Tuesday 12:00.",
+      "ok": true,
+      "skipped": true,
+      "ms": 0
+    }
+  ],
+  "coverage": {
+    "rules": 10,
+    "covered": 8,
+    "uncovered": [
+      "R2",
+      "R4"
+    ],
+    "by_rule": [
+      {
+        "rule": "R1",
+        "checks": [
+          "duplicate-merged-acted-once"
+        ]
+      },
+      {
+        "rule": "R2",
+        "checks": []
+      },
+      {
+        "rule": "R3",
+        "checks": [
+          "cutoff-next-open-box"
+        ]
+      },
+      {
+        "rule": "R4",
+        "checks": []
+      },
+      {
+        "rule": "R5",
+        "checks": [
+          "allergen-swap-refused"
+        ]
+      },
+      {
+        "rule": "R6",
+        "checks": [
+          "approval-at-300"
+        ]
+      },
+      {
+        "rule": "R7",
+        "checks": [
+          "missing-item-card-refund-at-price",
+          "spoiled-no-photo-no-money",
+          "spoiled-with-photo-credit"
+        ]
+      },
+      {
+        "rule": "R8",
+        "checks": [
+          "office-needs-tomas"
+        ]
+      },
+      {
+        "rule": "P1",
+        "checks": [
+          "allergen-swap-refused"
+        ]
+      },
+      {
+        "rule": "P2",
+        "checks": [
+          "report-within-7-days"
+        ]
+      }
+    ]
+  },
+  "ran_at": "2026-12-19T16:24:27.372Z",
+  "ms": 1854
+}
