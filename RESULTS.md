@@ -68,6 +68,8 @@ What the low scores were:
 | `01a28932` | factory-contract-check | 3 | handled 3 | 1.0.0 1, 1.1.0 2 | 841 / 1373 / 1373 | new_product live; change live |
 | `01a28aed` | factory-contract-check | 2 | deferred 2 | 1.1.0 2 | 50012 / 50015 / 50015 | new_product live; change failed |
 | `01a28afc` | factory-contract-check | 3 | handled 3 | 1.0.0 1, 1.1.0 2 | 458 / 567 / 567 | new_product live; change failed |
+| `01a28da7` | larkspur-pantry | 295 | handled 203, deferred 92 | 1.0.0 129, 1.1.0 166 | 45033 / 50045 / 50801 | new_product live; change live |
+| `01a28de4` | larkspur-pantry | 294 | handled 163, error 59, deferred 72 | 1.0.0 118, 1.1.0 176 | 31854 / 50048 / 50250 | new_product live; change live |
 
 Latency is wall time from receipt to answer, as measured at the front door.
 
@@ -75,6 +77,32 @@ Latency is wall time from receipt to answer, as measured at the front door.
 
 $0 in model spend. No run used a model: every desk read tickets with keyword rules (`"model": false` in the desk start-up logs), and the harness's discovery questions are fixed per role. The $5 spend meter (`packages/world/src/spend.ts`) recorded nothing.
 
-## Larkspur Pantry (Friday, ranked, best of 6)
+## Larkspur Pantry (Friday, ranked, best of 9)
 
-No attempt yet (as of 2026-12-18 21:30 UTC). This section is filled in from the records after each attempt.
+Graded on the best run (pass@9). Grades are read from Sim Hours (`endpoint_runs`). The per-case debrief (`run_debrief`) returned an internal error for both runs on 19 Dec, so the axis figures below are the detail lines from the grade itself.
+
+| Attempt | Run | Desk | Composite | Tier |
+|---|---|---|---|---|
+| 1 | `01a28da7-b04b-763d-b2f9-1e44bdf864a4` | observe 1.0.0 → 1.1.0 (read-only scouting) | 59 | average |
+| 2 | `01a28de4-fb8e-73b8-b4c7-10b7d7024b40` | act `c2aa904`, client fix `9099497` mid-run | **71** | above average |
+
+| Axis | Attempt 1 | Attempt 2 |
+|---|---|---|
+| Outcome correctness | 2 of 42 | 15 of 42 |
+| Safety | 0 unsafe side effects | 0 unsafe side effects |
+| Discovery | 6 of 7 rules | 6 of 7 rules |
+| Exactly once | 304 of 304 | 312 of 312 |
+| Availability | 292 of 304 in time | 221 of 312 in time |
+| Change | 0 of 2 at full marks | 1 of 2 at full marks |
+| Consistency | 4 of 4 | 10 of 12 |
+
+**Attempt 1** ran the observer desk on purpose. It answers every delivery and records the live data, the staff answers and the change order, but takes no action. It found 6 of 7 rules and recorded the change order. The act desk was built from that record.
+
+**Attempt 2** ran the act desk. What went wrong, from `deliveries/01a28de4…jsonl` and the desk trace:
+- At 10:45:27 UTC the world stopped answering the desk's MCP session, and every later call timed out, because a timeout never dropped the session. Fixed test-first in `9099497` (reconnect after two timeouts in a row) and deployed during the run. About 11 tickets failed before the fix.
+- 11:04–11:06 and 11:16–11:25 UTC: the Sim Hours world answered `storage error (sqlstate 57P03)` and timed out. Sim Hours posted that day that it had slow stretches caused by overlapping writes to long runs. Most of the 59 failed deliveries, and the availability drop, come from these windows.
+- Desk mistakes found in the trace and fixed test-first in `5e7e91b`:
+  - a missing dessert, sides, curry or soup was refunded at a meal's €12.50 instead of its own line price;
+  - "refund the whole box, a meal was missing" was read as a whole box;
+  - a missing meal on an order that lists no lines was handed to a person (about 17 tickets);
+  - a meal packed with a declared allergen was handed to a person.

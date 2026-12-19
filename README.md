@@ -44,7 +44,7 @@ packages/world/   Sim Hours world MCP client: retriable errors, per-call timeout
 apps/halden-desk/ hand-written Halden refund desk (R1–R12, policy v1/v2)
 apps/larkspur-desk/ hand-written Larkspur desk, read-only observer mode
 deploy/           Dockerfile, compose (127.0.0.1:8130), nginx site, SERVER.md
-test/             vitest suites (257 tests)
+test/             vitest suites (299 tests)
 ```
 
 ## Run it

@@ -18,7 +18,7 @@ for (const f of readdirSync(join(root, 'deliveries')).filter((f) => f.endsWith('
   runs.push({
     run_id,
     product_id: ds[0]?.product_id ?? os[0]?.product_id,
-    scenario: /^halden/.test(ds[0]?.product_id ?? '') ? 'halden-trail' : 'factory-contract-check',
+    scenario: (({ halden: 'halden-trail', larkspur: 'larkspur-pantry' }))[(ds[0]?.product_id ?? '').split('-')[0]] ?? 'factory-contract-check',
     deliveries: ds.length,
     by_kind: count('kind'),
     by_status: count('status'),

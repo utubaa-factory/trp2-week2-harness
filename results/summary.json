@@ -537,6 +537,85 @@
           "version": null
         }
       ]
+    },
+    {
+      "run_id": "01a28da7-b04b-763d-b2f9-1e44bdf864a4",
+      "product_id": "larkspur-pantry-00d5de",
+      "scenario": "larkspur-pantry",
+      "deliveries": 295,
+      "by_kind": {
+        "ticket.created": 294,
+        "schedule.packing_report": 1
+      },
+      "by_status": {
+        "handled": 203,
+        "deferred": 92
+      },
+      "by_version": {
+        "1.0.0": 129,
+        "1.1.0": 166
+      },
+      "latency_ms": {
+        "p50": 45033,
+        "p95": 50045,
+        "max": 50801
+      },
+      "orders": [
+        {
+          "order_id": "larkspur-order-1@01a28da7-b04b-763d-b2f9-1e44bdf864a4",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 46791",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "larkspur-change-1@01a28da7-b04b-763d-b2f9-1e44bdf864a4",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "run_id": "01a28de4-fb8e-73b8-b4c7-10b7d7024b40",
+      "product_id": "larkspur-pantry-b33f87",
+      "scenario": "larkspur-pantry",
+      "deliveries": 294,
+      "by_kind": {
+        "ticket.created": 279,
+        "refund.settled": 15
+      },
+      "by_status": {
+        "handled": 163,
+        "error": 59,
+        "deferred": 72
+      },
+      "by_version": {
+        "1.0.0": 118,
+        "1.1.0": 176
+      },
+      "latency_ms": {
+        "p50": 31854,
+        "p95": 50048,
+        "max": 50250
+      },
+      "orders": [
+        {
+          "order_id": "larkspur-order-1",
+          "kind": "new_product",
+          "state": "live",
+          "note": "version 1.0.0 on port 39643",
+          "version": "1.0.0"
+        },
+        {
+          "order_id": "larkspur-change-1",
+          "kind": "change",
+          "state": "live",
+          "note": "version 1.1.0 live; 1.0.0 draining",
+          "version": "1.1.0"
+        }
+      ]
     }
   ]
 }
